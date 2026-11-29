@@ -1515,7 +1515,7 @@
     if ([1, 24, 168].indexOf(expiryHours) === -1) expiryHours = 24;
 
     // Cegah duplikasi unggahan untuk hasil file & masa aktif yang sama persis
-    var dedupKey = state.currentUser.id + '|' + String(result.filename || 'file') + '|' + String(result.blob.size) + '|' + String(expiryHours);
+    var dedupKey = state.currentUser.id + '|' + String(result.filename || 'file') + '|' + String(result.blob.size) + '|' + String(expiryHours) + '|' + String(result.editRevision || 0);
     if (shareDedupCache[dedupKey] && new Date(shareDedupCache[dedupKey].expires_at).getTime() > Date.now()) {
       var cachedLink = shareDedupCache[dedupKey];
       if (el['share-create-controls']) el['share-create-controls'].hidden = true;
@@ -2089,20 +2089,42 @@
         lblLang.innerHTML = '<span>Bahasa Dokumen Teks</span>';
         var selLang = document.createElement('select');
         selLang.id = 'ocr-lang-select';
-        selLang.innerHTML = '<option value="ind">Bahasa Indonesia (IND)</option>' +
+        selLang.innerHTML = '<option value="ind+eng" selected>Indonesia &amp; English (Auto)</option>' +
+                            '<option value="ind">Bahasa Indonesia (IND)</option>' +
                             '<option value="eng">English (ENG)</option>' +
-                            '<option value="ind+eng">Indonesia & English</option>' +
                             '<option value="msa">Bahasa Malaysia (MS)</option>' +
                             '<option value="chi_sim">Bahasa China / Mandarin (ZH)</option>' +
                             '<option value="jpn">Bahasa Jepang (JP)</option>';
         lblLang.appendChild(selLang);
 
+        var lblLayout = document.createElement('label');
+        lblLayout.className = 'field compact';
+        lblLayout.innerHTML = '<span>Mode Tata Letak Gambar</span>';
+        var selLayout = document.createElement('select');
+        selLayout.id = 'ocr-layout-select';
+        selLayout.innerHTML = '<option value="auto" selected>Otomatis (Pisah Kolom &amp; Bersih)</option>' +
+                              '<option value="single">Dokumen 1 Kolom Utuh</option>' +
+                              '<option value="dense">Paragraf Rapat / Screenshot Teks</option>';
+        lblLayout.appendChild(selLayout);
+
+        var lblMerge = document.createElement('label');
+        lblMerge.className = 'sign-checkbox';
+        lblMerge.style.cssText = 'grid-column: 1 / -1; display: inline-flex; align-items: center; gap: 10px; padding: 4px 0; font-size: 0.78rem; font-weight: 600; color: var(--ink-soft); cursor: pointer;';
+        var chkMerge = document.createElement('input');
+        chkMerge.type = 'checkbox';
+        chkMerge.id = 'ocr-merge-paragraphs';
+        chkMerge.checked = true;
+        chkMerge.style.cssText = 'width: 18px; height: 18px; min-height: 0; padding: 0; margin: 0; flex: 0 0 auto; accent-color: var(--purple);';
+        var spanMerge = document.createElement('span');
+        spanMerge.textContent = 'Rapikan tanda baca, spasi, & gabungkan baris kalimat terpotong otomatis';
+        lblMerge.append(chkMerge, spanMerge);
+
         var lblNoteOcr = document.createElement('div');
         lblNoteOcr.className = 'option-group note-options';
         lblNoteOcr.style.gridColumn = '1 / -1';
-        lblNoteOcr.innerHTML = '<span>ℹ</span><p>Pemrosesan pemindaian teks dikerjakan sepenuhnya secara lokal di browser Anda tanpa menggunakan server tambahan.</p>';
+        lblNoteOcr.innerHTML = '<span>ℹ</span><p>Gambar otomatis diperbesar, dibersihkan dari latar berpola/mode gelap, dipisahkan kolomnya, lalu hasilnya bisa langsung Anda edit sebelum diunduh.</p>';
 
-        ocrGroup.append(lblLang, lblNoteOcr);
+        ocrGroup.append(lblLang, lblLayout, lblMerge, lblNoteOcr);
         el['conversion-options'].appendChild(ocrGroup);
       }
     }
@@ -2623,8 +2645,16 @@
 
       var previewBox = document.createElement('div');
       previewBox.style.cssText = 'width: 100%; background: var(--paper-alt); border-radius: 8px; overflow: hidden; display: flex; justify-content: center; align-items: center; border: 1px solid var(--line);';
-      var type = result.blob.type;
-      
+      var type = result.blob.type || '';
+      var isPlainText = type === 'text/plain' || type.indexOf('text/plain') === 0;
+
+      var infoBar = document.createElement('div'); infoBar.style.cssText = 'display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; width: 100%; min-width: 0; max-width: 100%;';
+      var copy = document.createElement('div'); copy.style.cssText = 'min-width: 0; max-width: 100%; flex: 1 1 200px; overflow: hidden;';
+      var name = document.createElement('strong'); name.textContent = result.filename; name.style.cssText = 'display: block; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;';
+      var detail = document.createElement('div'); detail.style.cssText = 'font-size: 0.8em; color: var(--muted); overflow-wrap: anywhere; word-break: break-word;';
+      detail.textContent = formatBytes(result.blob.size) + ' · dari ' + result.sourceName + (result.note ? ' · ' + result.note : '');
+      copy.append(name, detail);
+
       if (type.startsWith('image/')) {
         var img = document.createElement('img'); img.src = result.previewUrl; img.style.cssText = 'max-width: 100%; max-height: 250px; object-fit: contain; display: block;';
         previewBox.append(img);
@@ -2637,40 +2667,86 @@
       } else if (type.startsWith('video/')) {
         var video = document.createElement('video'); video.controls = true; video.src = result.previewUrl; video.style.cssText = 'max-width: 100%; max-height: 300px; display: block;';
         previewBox.append(video);
-      } else if (type === 'text/plain') {
-        var pre = document.createElement('pre');
-        pre.style.cssText = 'width: 100%; max-height: 250px; overflow-y: auto; padding: 15px; font-family: inherit; font-size: 0.9rem; white-space: pre-wrap; word-break: break-word; color: var(--ink); margin: 0; text-align: left;';
-        
-        fetch(result.previewUrl).then(function(res) { return res.text(); }).then(function(txt) {
-          pre.textContent = txt || '(Teks tidak terdeteksi pada gambar)';
-        }).catch(function() {
-          pre.textContent = 'Gagal memuat pratinjau teks.';
+      } else if (isPlainText) {
+        previewBox.style.flexDirection = 'column';
+        previewBox.style.alignItems = 'stretch';
+
+        var editorBar = document.createElement('div');
+        editorBar.style.cssText = 'display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); font-size: 0.78rem; color: var(--muted); width: 100%;';
+
+        var statsSpan = document.createElement('span');
+        var tidyBtn = document.createElement('button');
+        tidyBtn.type = 'button';
+        tidyBtn.className = 'history-action';
+        tidyBtn.textContent = 'Rapikan Teks';
+
+        var textarea = document.createElement('textarea');
+        textarea.rows = 8;
+        textarea.setAttribute('aria-label', 'Edit teks hasil scan ' + result.filename);
+        textarea.placeholder = '(Teks tidak terdeteksi pada gambar — Anda bisa mengetik atau menempel teks di sini)';
+        textarea.style.cssText = 'width: 100%; min-height: 260px; max-height: 440px; resize: vertical; padding: 14px; border: 0; background: transparent; color: var(--ink); font-family: inherit; font-size: 0.92rem; line-height: 1.6; outline: none; box-sizing: border-box;';
+
+        var updateTextStats = function (val) {
+          var words = String(val || '').trim() ? String(val || '').trim().split(/\s+/).length : 0;
+          statsSpan.textContent = 'Edit Teks · ' + words + ' kata · ' + String(val || '').length + ' karakter';
+        };
+
+        var syncTextResult = function (val) {
+          result.textContent = val;
+          result.editRevision = (result.editRevision || 0) + 1;
+          if (result.previewUrl) {
+            try { URL.revokeObjectURL(result.previewUrl); } catch (e) {}
+          }
+          result.blob = new Blob([val], { type: 'text/plain;charset=utf-8' });
+          result.previewUrl = URL.createObjectURL(result.blob);
+          detail.textContent = formatBytes(result.blob.size) + ' · dari ' + result.sourceName + (result.note ? ' · ' + result.note : '');
+          updateTextStats(val);
+        };
+
+        if (typeof result.textContent === 'string') {
+          textarea.value = result.textContent;
+          updateTextStats(result.textContent);
+        } else {
+          fetch(result.previewUrl).then(function (res) { return res.text(); }).then(function (txt) {
+            result.textContent = txt || '';
+            textarea.value = result.textContent;
+            updateTextStats(result.textContent);
+          }).catch(function () {
+            textarea.value = '';
+            updateTextStats('');
+          });
+        }
+
+        textarea.addEventListener('input', function () {
+          syncTextResult(textarea.value);
         });
-        previewBox.append(pre);
-      } else {
+
+        tidyBtn.addEventListener('click', function () {
+          var cleaned = cleanOcrTextFromLinesOrString(textarea.value, { mergeParagraphs: true });
+          textarea.value = cleaned;
+          syncTextResult(cleaned);
+          showToast('Spasi dan tanda baca dirapikan.', 'success');
+        });
+
+        editorBar.append(statsSpan, tidyBtn);
+        previewBox.append(editorBar, textarea);
+      } else if (!type.startsWith('image/') && type !== 'application/pdf' && !type.startsWith('audio/') && !type.startsWith('video/') && !isPlainText) {
         var fallback = document.createElement('div'); fallback.style.padding = '20px'; fallback.style.color = 'var(--muted)'; fallback.textContent = 'Pratinjau tidak tersedia';
         previewBox.append(fallback);
       }
-
-      var infoBar = document.createElement('div'); infoBar.style.cssText = 'display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; width: 100%; min-width: 0; max-width: 100%;';
-      var copy = document.createElement('div'); copy.style.cssText = 'min-width: 0; max-width: 100%; flex: 1 1 200px; overflow: hidden;';
-      var name = document.createElement('strong'); name.textContent = result.filename; name.style.cssText = 'display: block; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;';
-      var detail = document.createElement('div'); detail.style.cssText = 'font-size: 0.8em; color: var(--muted); overflow-wrap: anywhere; word-break: break-word;';
-      detail.textContent = formatBytes(result.blob.size) + ' · dari ' + result.sourceName + (result.note ? ' · ' + result.note : '');
-      copy.append(name, detail);
 
       var actionsDiv = document.createElement('div');
       actionsDiv.style.cssText = 'display: flex; flex-wrap: wrap; gap: 6px; align-items: center; max-width: 100%;';
 
       var download = document.createElement('button'); download.className = 'download-one'; download.type = 'button'; download.dataset.downloadResult = String(index);
-      download.innerHTML = 'Unduh';
+      download.innerHTML = isPlainText ? 'Unduh TXT' : 'Unduh';
       actionsDiv.append(download);
 
-      if (type.startsWith('image/') || type === 'text/plain') {
+      if (type.startsWith('image/') || isPlainText) {
         var copyBtn = document.createElement('button');
         copyBtn.className = 'download-one';
         copyBtn.type = 'button';
-        copyBtn.textContent = type === 'text/plain' ? 'Salin Teks' : 'copy';
+        copyBtn.textContent = isPlainText ? 'Salin Teks' : 'copy';
         copyBtn.dataset.copyResult = String(index);
         actionsDiv.append(copyBtn);
       }
@@ -2912,15 +2988,19 @@
         outputs.push(await signPdfFile(state.files[0]));
       } else if (tool === 'image-to-text') {
         var langEl = document.getElementById('ocr-lang-select');
-        var ocrLang = langEl ? langEl.value : 'ind';
+        var layoutEl = document.getElementById('ocr-layout-select');
+        var mergeEl = document.getElementById('ocr-merge-paragraphs');
+        var ocrLang = langEl ? langEl.value : 'ind+eng';
+        var ocrLayout = layoutEl ? layoutEl.value : 'auto';
+        var ocrMerge = mergeEl ? Boolean(mergeEl.checked) : true;
 
         updateProgress(5, 'Menyiapkan mesin Scan Teks lokal (Tesseract)...');
         await loadLibrary('https://cdnjs.cloudflare.com/ajax/libs/tesseract.js/4.1.1/tesseract.min.js', 'Tesseract');
 
         for (var o = 0; o < state.files.length; o++) {
-          updateProgress(10 + (o / state.files.length) * 80, 'Memindai teks gambar ' + (o + 1) + '/' + state.files.length);
+          updateProgress(10 + (o / state.files.length) * 80, 'Memproses & memindai teks gambar ' + (o + 1) + '/' + state.files.length);
           try {
-            outputs.push(await scanImageToText(state.files[o], ocrLang));
+            outputs.push(await scanImageToText(state.files[o], ocrLang, { layoutMode: ocrLayout, mergeParagraphs: ocrMerge }));
           } catch (e) {
             state.lastFailures.push({ file: state.files[o].name, error: e.message });
           }
@@ -3336,35 +3416,462 @@
     };
   }
 
-  async function scanImageToText(file, lang) {
+  var OCR_VALID_SHORT_WORDS = {
+    a: 1, i: 1, di: 1, ke: 1, yg: 1, no: 1, id: 1, ad: 1, rp: 1, pt: 1, cv: 1,
+    of: 1, on: 1, in: 1, to: 1, at: 1, by: 1, is: 1, it: 1, or: 1, an: 1, as: 1,
+    be: 1, do: 1, go: 1, he: 1, if: 1, me: 1, my: 1, ok: 1, so: 1, up: 1, us: 1, we: 1,
+    vs: 1, km: 1, kg: 1, gb: 1, mb: 1, kb: 1, tb: 1, am: 1, pm: 1, dr: 1, mr: 1, ms: 1
+  };
+
+  function isOcrNoiseSymbolToken(token) {
+    return /^[|_~^°•·«»“”‘’£€¥§¶†‡■□▪▫▬●○★☆—–\-\\/*+<>`'".,:;!?()[\]{}]+$/.test(token);
+  }
+
+  function isLikelyOcrGarbageLine(line, avgConfidence, words) {
+    var trimmed = String(line || '').trim();
+    if (!trimmed) return true;
+    if (/^[|_~^°•·«»“”‘’£€¥§¶†‡■□▪▫▬●○★☆—–\-\\/*+<>.,:;'"`\s]+$/.test(trimmed)) return true;
+
+    var weirdMatches = trimmed.match(/[£€¥§¶†‡■□▪▫▬●○★☆«»“”]/g);
+    var weirdChars = weirdMatches ? weirdMatches.length : 0;
+    var alnumMatches = trimmed.match(/[A-Za-z0-9]/g);
+    var alnumChars = alnumMatches ? alnumMatches.length : 0;
+    if (weirdChars > 0 && alnumChars <= 6 && avgConfidence < 72) return true;
+
+    var tokens = trimmed.split(/\s+/).filter(Boolean);
+    if (!tokens.length) return true;
+
+    if (tokens.length === 1 && tokens[0].length === 1) {
+      if (!/^[0-9A-Za-z]$/.test(tokens[0])) return true;
+      if (avgConfidence < 82) return true;
+    }
+
+    var shortOrJunkCount = tokens.filter(function (t) {
+      var clean = t.replace(/[.,:;!?'"()[\]{}]/g, '');
+      return clean.length <= 1 || isOcrNoiseSymbolToken(t) || /[£€¥§¶†‡■□▪▫“”]/.test(t);
+    }).length;
+
+    if (tokens.length >= 2 && (shortOrJunkCount / tokens.length) >= 0.6 && avgConfidence < 70) return true;
+
+    if (Array.isArray(words) && words.length > 0) {
+      var meaningful = words.filter(function (w) {
+        var clean = String(w.text || '').replace(/[^A-Za-z0-9]/g, '');
+        return clean.length >= 3 && (Number(w.confidence) || 0) >= 48;
+      });
+      if (meaningful.length === 0 && avgConfidence < 55) return true;
+    }
+    return false;
+  }
+
+  function normalizeOcrLinePunctuation(text) {
+    var out = String(text || '')
+      .replace(/\u00A0/g, ' ')
+      .replace(/[“”]/g, '"')
+      .replace(/[‘’]/g, "'")
+      .replace(/^[\s"'`.,;:*•\-–—]+(?=[A-Za-z0-9(])/, function (prefix) {
+        return /^[-•]\s+$/.test(prefix) ? '- ' : '';
+      })
+      .replace(/\s+/g, ' ')
+      .trim();
+
+    out = out.replace(/\s+([,.;:!?])/g, '$1');
+    out = out.replace(/,{2,}/g, ',');
+    out = out.replace(/;{2,}/g, ';');
+    out = out.replace(/:{2,}/g, ':');
+    out = out.replace(/,\s*\./g, '.');
+    out = out.replace(/\.\s*,/g, ',');
+    out = out.replace(/([^.])\.\.([^.])/g, '$1.$2').replace(/^\.\.([^.])/, '.$1').replace(/([^.])\.\.$/, '$1.');
+    out = out.replace(/,([A-Za-z])/g, ', $1');
+    out = out.replace(/;([A-Za-z0-9])/g, '; $1');
+    out = out.replace(/:(?!\/\/)([A-Za-z])/g, ': $1');
+    out = out.replace(/([A-Za-z]):(\d)/g, '$1: $2');
+    out = out.replace(/([a-z])\.([A-Z][a-z])/g, '$1. $2');
+    out = out.replace(/([?!])([A-Za-z0-9])/g, '$1 $2');
+
+    var quoteCount = (out.match(/"/g) || []).length;
+    if (quoteCount === 1) out = out.replace(/"/g, '');
+    return out.replace(/\s{2,}/g, ' ').trim();
+  }
+
+  function cleanOcrLineInput(line) {
+    var rawText = String((line && line.text) || '')
+      .replace(/\u00A0/g, ' ')
+      .replace(/\uFB00/g, 'ff')
+      .replace(/\uFB01/g, 'fi')
+      .replace(/\uFB02/g, 'fl')
+      .replace(/\uFB03/g, 'ffi')
+      .replace(/\uFB04/g, 'ffl')
+      .replace(/[|¦│┃]+/g, ' ')
+      .replace(/[■□▪▫▬●○★☆†‡§¶£€¥]/g, ' ')
+      .trim();
+    if (!rawText) return null;
+
+    var avgConf = (line && typeof line.confidence === 'number') ? line.confidence : 75;
+    var keptTokens = [];
+
+    if (line && Array.isArray(line.words) && line.words.length > 0) {
+      var confSum = 0;
+      for (var wi = 0; wi < line.words.length; wi++) confSum += (Number(line.words[wi].confidence) || 0);
+      avgConf = confSum / line.words.length;
+
+      for (var wj = 0; wj < line.words.length; wj++) {
+        var wordObj = line.words[wj];
+        var token = String(wordObj.text || '')
+          .replace(/\u00A0/g, ' ')
+          .replace(/\uFB00/g, 'ff')
+          .replace(/\uFB01/g, 'fi')
+          .replace(/\uFB02/g, 'fl')
+          .replace(/\uFB03/g, 'ffi')
+          .replace(/\uFB04/g, 'ffl')
+          .replace(/^[|_~^°•·«»“”‘’£€¥§¶†‡■□▪▫▬●○★☆—–`]+/, '')
+          .replace(/[|_~^°•·«»“”‘’£€¥§¶†‡■□▪▫▬●○★☆`]+$/, '')
+          .trim();
+
+        if (!token || isOcrNoiseSymbolToken(token)) continue;
+        var alnumOnly = token.replace(/[^A-Za-z0-9]/g, '');
+        var conf = Number(wordObj.confidence) || 0;
+        if (!alnumOnly || conf < 24) continue;
+        if (alnumOnly.length === 1 && conf < 62 && !OCR_VALID_SHORT_WORDS[alnumOnly.toLowerCase()] && !/^\d$/.test(alnumOnly)) continue;
+        if (alnumOnly.length <= 2 && conf < 40 && !OCR_VALID_SHORT_WORDS[alnumOnly.toLowerCase()] && !/^\d+$/.test(alnumOnly)) continue;
+        if (keptTokens.length > 0 && /^(?:[a-z]|fi|fl):$/i.test(token)) continue;
+        keptTokens.push(token);
+      }
+    } else {
+      var rawTokens = rawText.split(/\s+/).filter(Boolean);
+      for (var rt = 0; rt < rawTokens.length; rt++) {
+        if (rt > 0 && /^(?:[a-z]|fi|fl):$/i.test(rawTokens[rt])) continue;
+        keptTokens.push(rawTokens[rt]);
+      }
+    }
+
+    var joined = keptTokens.join(' ').trim();
+    if (!joined || isLikelyOcrGarbageLine(joined, avgConf, line && line.words)) return null;
+    return normalizeOcrLinePunctuation(joined);
+  }
+
+  function cleanOcrTextFromLinesOrString(linesOrText, options) {
+    var mergeParagraphs = !options || options.mergeParagraphs !== false;
+    var cleanedLines = [];
+
+    if (Array.isArray(linesOrText)) {
+      for (var i = 0; i < linesOrText.length; i++) {
+        var cleaned = cleanOcrLineInput(linesOrText[i]);
+        if (cleaned !== null) cleanedLines.push(cleaned);
+        else if (cleanedLines.length > 0 && cleanedLines[cleanedLines.length - 1] !== '') cleanedLines.push('');
+      }
+    } else {
+      var rawLines = String(linesOrText || '').replace(/\r\n/g, '\n').split('\n');
+      for (var r = 0; r < rawLines.length; r++) {
+        var cleanedRaw = cleanOcrLineInput({ text: rawLines[r], confidence: 75 });
+        if (cleanedRaw !== null) cleanedLines.push(cleanedRaw);
+        else if (cleanedLines.length > 0 && cleanedLines[cleanedLines.length - 1] !== '') cleanedLines.push('');
+      }
+    }
+
+    var normalized = [];
+    for (var n = 0; n < cleanedLines.length; n++) {
+      var item = cleanedLines[n];
+      if (item === '' && (normalized.length === 0 || normalized[normalized.length - 1] === '')) continue;
+      normalized.push(item);
+    }
+    while (normalized.length > 0 && normalized[normalized.length - 1] === '') normalized.pop();
+
+    if (!mergeParagraphs) return normalized.join('\n').trim();
+
+    var reflowed = [];
+    for (var p = 0; p < normalized.length; p++) {
+      var line = normalized[p];
+      if (line === '') {
+        if (reflowed.length > 0 && reflowed[reflowed.length - 1] !== '') reflowed.push('');
+        continue;
+      }
+      var prev = reflowed[reflowed.length - 1];
+      var shouldJoin = Boolean(prev) &&
+        prev !== '' &&
+        !/[.!?:;]$/.test(prev) &&
+        !/^[•\-*]|\d+[.)]\s/.test(line) &&
+        !/^[A-Z0-9\s:.-]{4,}$/.test(prev) &&
+        /^[a-z]/.test(line);
+
+      if (shouldJoin) {
+        reflowed[reflowed.length - 1] = (prev + ' ' + line).replace(/\s{2,}/g, ' ');
+      } else {
+        reflowed.push(line);
+      }
+    }
+    return reflowed.join('\n').trim();
+  }
+
+  function detectVerticalColumnSplit(gray, width, height) {
+    if (width < 650 || height < 350) return null;
+    var yStart = Math.floor(height * 0.12);
+    var yEnd = Math.floor(height * 0.88);
+    var rowSpan = Math.max(1, yEnd - yStart);
+    var density = new Array(width);
+
+    for (var x = 0; x < width; x++) {
+      var inkRows = 0;
+      for (var y = yStart; y < yEnd; y++) {
+        if (gray[y * width + x] < 185) inkRows += 1;
+      }
+      density[x] = inkRows / rowSpan;
+    }
+
+    var startX = Math.floor(width * 0.25);
+    var endX = Math.floor(width * 0.75);
+    var leftHasInk = false;
+    for (var lx = Math.floor(width * 0.05); lx < startX; lx++) {
+      if (density[lx] > 0.04) { leftHasInk = true; break; }
+    }
+    var rightHasInk = false;
+    for (var rx = endX; rx < Math.floor(width * 0.95); rx++) {
+      if (density[rx] > 0.04) { rightHasInk = true; break; }
+    }
+    if (!leftHasInk || !rightHasInk) return null;
+
+    // 1. Cari garis pembatas vertikal tipis yang diapit celah putih bersih
+    for (var cx = startX + 10; cx < endX - 10; cx++) {
+      if (density[cx] >= 0.40) {
+        var lineEnd = cx;
+        while (lineEnd + 1 < endX - 8 && density[lineEnd + 1] >= 0.35) lineEnd++;
+        if ((lineEnd - cx + 1) <= 14) {
+          var leftClean = true;
+          for (var lg = Math.max(startX, cx - 12); lg < cx; lg++) {
+            if (density[lg] > 0.04) { leftClean = false; break; }
+          }
+          var rightClean = true;
+          for (var rg = lineEnd + 1; rg <= Math.min(endX, lineEnd + 12); rg++) {
+            if (density[rg] > 0.04) { rightClean = false; break; }
+          }
+          if (leftClean && rightClean) return Math.round((cx + lineEnd) / 2);
+        }
+        cx = lineEnd;
+      }
+    }
+
+    // 2. Cari celah putih lebar antar kolom
+    var minRun = Math.max(18, Math.round(width * 0.018));
+    var bestStart = -1;
+    var bestLen = 0;
+    var curStart = -1;
+    for (var gx = startX; gx <= endX; gx++) {
+      if (density[gx] <= 0.025) {
+        if (curStart === -1) curStart = gx;
+        var runLen = gx - curStart + 1;
+        if (runLen > bestLen) { bestLen = runLen; bestStart = curStart; }
+      } else {
+        curStart = -1;
+      }
+    }
+    if (bestLen >= minRun && bestStart !== -1) return Math.round(bestStart + bestLen / 2);
+    return null;
+  }
+
+  function preprocessCanvasForOcr(img) {
+    var srcW = img.naturalWidth || img.width;
+    var srcH = img.naturalHeight || img.height;
+    var longEdge = Math.max(srcW, srcH);
+    var scale = longEdge < 2200 ? Math.min(2.3, 2200 / Math.max(1, longEdge)) : Math.min(1, 3000 / longEdge);
+    while ((srcW * scale) * (srcH * scale) > 8500000) scale *= 0.92;
+
+    var w = Math.max(1, Math.round(srcW * scale));
+    var h = Math.max(1, Math.round(srcH * scale));
+
+    var canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    var ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, w, h);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(img, 0, 0, w, h);
+
+    var imageData = ctx.getImageData(0, 0, w, h);
+    var data = imageData.data;
+    var total = w * h;
+    var lum = new Uint8Array(total);
+    var hist = new Int32Array(256);
+
+    for (var i = 0, p = 0; i < data.length; i += 4, p++) {
+      var g = Math.round(0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]);
+      lum[p] = g;
+      hist[g] += 1;
+    }
+
+    var getPercentile = function (frac) {
+      var target = total * frac;
+      var acc = 0;
+      for (var k = 0; k < 256; k++) {
+        acc += hist[k];
+        if (acc >= target) return k;
+      }
+      return 255;
+    };
+
+    // Deteksi screenshot mode gelap (mayoritas gelap -> balikkan agar jadi teks gelap di atas latar putih)
+    var p50 = getPercentile(0.50);
+    if (p50 < 108) {
+      hist.fill(0);
+      for (var inv = 0; inv < total; inv++) {
+        lum[inv] = 255 - lum[inv];
+        hist[lum[inv]] += 1;
+      }
+    }
+
+    var p2 = getPercentile(0.02);
+    var p96 = Math.max(p2 + 30, getPercentile(0.96));
+    var span = p96 - p2;
+
+    // Integral image untuk normalisasi background lokal (menghapus motif watermark/gradasi warna tanpa memutus titik/koma)
+    var stride = w + 1;
+    var integral = new Float64Array(stride * (h + 1));
+    for (var y = 0; y < h; y++) {
+      var rowSum = 0;
+      var yOffset = y * w;
+      var intCur = (y + 1) * stride;
+      var intPrev = y * stride;
+      for (var x = 0; x < w; x++) {
+        rowSum += lum[yOffset + x];
+        integral[intCur + x + 1] = integral[intPrev + x + 1] + rowSum;
+      }
+    }
+
+    var radius = Math.max(12, Math.min(28, Math.round(Math.min(w, h) * 0.018)));
+    var grayOut = new Uint8Array(total);
+
+    for (var py = 0; py < h; py++) {
+      var y0 = Math.max(0, py - radius);
+      var y1 = Math.min(h - 1, py + radius);
+      var rowOff = py * w;
+      for (var px = 0; px < w; px++) {
+        var x0 = Math.max(0, px - radius);
+        var x1 = Math.min(w - 1, px + radius);
+        var area = (x1 - x0 + 1) * (y1 - y0 + 1);
+        var localSum =
+          integral[(y1 + 1) * stride + (x1 + 1)] -
+          integral[y0 * stride + (x1 + 1)] -
+          integral[(y1 + 1) * stride + x0] +
+          integral[y0 * stride + x0];
+        var localMean = localSum / area;
+        var val = lum[rowOff + px];
+        var diff = localMean - val;
+        var stretched = Math.max(0, Math.min(255, ((val - p2) / span) * 255));
+
+        var finalVal;
+        if (diff < 16 && val > p2 + span * 0.48) {
+          finalVal = 255;
+        } else if (diff >= 16) {
+          var boosted = Math.max(0, Math.min(255, Math.round(255 - diff * 3.1)));
+          finalVal = Math.min(boosted, Math.round(stretched * 0.85));
+        } else {
+          finalVal = Math.round(stretched);
+        }
+        grayOut[rowOff + px] = finalVal;
+      }
+    }
+
+    // Penajaman ringan (3x3 unsharp) agar tanda baca titik, koma, tanda hubung tidak hilang
+    for (var sy = 1; sy < h - 1; sy++) {
+      var sOff = sy * w;
+      for (var sx = 1; sx < w - 1; sx++) {
+        var idx = sOff + sx;
+        var center = grayOut[idx];
+        var neighborAvg = (grayOut[idx - 1] + grayOut[idx + 1] + grayOut[idx - w] + grayOut[idx + w]) * 0.25;
+        var sharp = Math.max(0, Math.min(255, Math.round(center * 1.32 - neighborAvg * 0.32)));
+        var di = idx * 4;
+        data[di] = sharp;
+        data[di + 1] = sharp;
+        data[di + 2] = sharp;
+        data[di + 3] = 255;
+        grayOut[idx] = sharp;
+      }
+    }
+
+    ctx.putImageData(imageData, 0, 0);
+    return { canvas: canvas, gray: grayOut, width: w, height: h };
+  }
+
+  function createPaddedCanvasRegion(sourceCanvas, sx, sy, sw, sh, padPx) {
+    var pad = padPx || 28;
+    var out = document.createElement('canvas');
+    out.width = Math.max(1, sw + pad * 2);
+    out.height = Math.max(1, sh + pad * 2);
+    var ctx = out.getContext('2d');
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, out.width, out.height);
+    ctx.drawImage(sourceCanvas, sx, sy, sw, sh, pad, pad, sw, sh);
+    return out;
+  }
+
+  async function scanImageToText(file, lang, options) {
     var Tesseract = window.Tesseract;
     if (!Tesseract) throw new Error('Library Tesseract belum dimuat.');
 
+    var opts = options || {};
+    var layoutMode = opts.layoutMode || 'auto';
+    var mergeParagraphs = opts.mergeParagraphs !== false;
+
+    var dataUrl = await readFileAsDataUrl(file);
+    var img = await loadImageFromUrl(dataUrl);
+    var pre = preprocessCanvasForOcr(img);
+
+    var regions = [];
+    var splitX = layoutMode === 'auto' ? detectVerticalColumnSplit(pre.gray, pre.width, pre.height) : null;
+    if (splitX !== null && splitX > 80 && splitX < pre.width - 80) {
+      var cutGap = 6;
+      regions.push(createPaddedCanvasRegion(pre.canvas, 0, 0, Math.max(1, splitX - cutGap), pre.height, 28));
+      regions.push(createPaddedCanvasRegion(pre.canvas, splitX + cutGap, 0, Math.max(1, pre.width - (splitX + cutGap)), pre.height, 28));
+    } else {
+      regions.push(createPaddedCanvasRegion(pre.canvas, 0, 0, pre.width, pre.height, 28));
+    }
+
     var worker = await Tesseract.createWorker();
-    await worker.loadLanguage(lang);
-    await worker.initialize(lang);
-    
-    var imageUrl = URL.createObjectURL(file);
-
     try {
-      var ret = await worker.recognize(imageUrl);
-      var recognizedText = ret.data.text || '';
-      await worker.terminate();
-      URL.revokeObjectURL(imageUrl);
+      await worker.loadLanguage(lang || 'ind+eng');
+      await worker.initialize(lang || 'ind+eng');
+      if (typeof worker.setParameters === 'function') {
+        await worker.setParameters({
+          tessedit_pageseg_mode: layoutMode === 'dense' ? '6' : '3',
+          preserve_interword_spaces: '1',
+          user_defined_dpi: '300'
+        });
+      }
 
-      var textBlob = new Blob([recognizedText], { type: 'text/plain;charset=utf-8' });
-      var baseName = file.name.substring(0, file.name.lastIndexOf('.')) || 'scan';
+      var sectionTexts = [];
+      for (var r = 0; r < regions.length; r++) {
+        var ret = await worker.recognize(regions[r]);
+        var linesData = (ret && ret.data && Array.isArray(ret.data.lines) && ret.data.lines.length)
+          ? ret.data.lines
+          : ((ret && ret.data && ret.data.text) || '');
+        var cleanedSection = cleanOcrTextFromLinesOrString(linesData, { mergeParagraphs: mergeParagraphs });
+        if (cleanedSection) sectionTexts.push(cleanedSection);
+        regions[r].width = 0;
+        regions[r].height = 0;
+      }
+
+      pre.canvas.width = 0;
+      pre.canvas.height = 0;
+
+      var finalText = sectionTexts.join('\n\n').trim();
+      var textBlob = new Blob([finalText], { type: 'text/plain;charset=utf-8' });
+      var dotIdx = file.name.lastIndexOf('.');
+      var baseName = (dotIdx > 0 ? file.name.substring(0, dotIdx) : file.name) || 'scan';
 
       return {
         blob: textBlob,
+        textContent: finalText,
+        editRevision: 0,
         filename: baseName + '_scanned.txt',
         sourceName: file.name,
-        note: 'Teks berhasil diekstrak secara lokal'
+        note: regions.length > 1
+          ? 'Teks 2 kolom dipindai & dirapikan (bisa langsung diedit)'
+          : 'Teks dipindai & dirapikan secara lokal (bisa langsung diedit)'
       };
     } catch (err) {
-      await worker.terminate();
-      URL.revokeObjectURL(imageUrl);
       throw new Error('Gagal memindai teks dari gambar: ' + err.message);
+    } finally {
+      try { await worker.terminate(); } catch (e) {}
     }
   }
 
