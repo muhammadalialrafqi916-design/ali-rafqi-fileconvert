@@ -62,9 +62,9 @@
       accept: 'application/pdf,.pdf', extensions: ['pdf'], maxFiles: 4, runLabel: 'Ubah PDF ke gambar'
     },
     'pdf-word': {
-      marker: 'PDF → WORD (.DOCX)', title: 'PDF ke Word (.docx)', description: 'Ubah PDF menjadi dokumen Word (.docx) rapi & siap edit di MS Word, WPS Office, dan Google Docs — otomatis memakai OCR jika PDF berisi gambar/scan.',
+      marker: 'PDF → WORD', title: 'PDF ke Word', description: 'Ubah file PDF menjadi dokumen Word yang rapi dan langsung bisa diedit di Microsoft Word, WPS Office, atau Google Docs.',
       dropTitle: 'Tarik file PDF ke sini', requirements: 'atau pilih dari perangkat · PDF · maksimal 4 file',
-      accept: 'application/pdf,.pdf', extensions: ['pdf'], maxFiles: 4, runLabel: 'Ubah PDF ke Word (.docx)'
+      accept: 'application/pdf,.pdf', extensions: ['pdf'], maxFiles: 4, runLabel: 'Ubah PDF ke Word'
     },
     'compress-pdf': {
       marker: 'KOMPRES PDF', title: 'Kompres PDF ke ukuran lebih kecil', description: 'Kecilkan ukuran PDF dengan preset kualitas atau target ukuran dalam KB.',
@@ -1597,16 +1597,17 @@
 
   function sanitizeShareMimeType(mimeType, filename) {
     var raw = String(mimeType || '').trim().toLowerCase().split(';')[0].trim();
-    if (/html|svg|javascript|ecmascript|xml|x-msdownload|x-sh|php|octet-stream/i.test(raw)) {
-      throw new Error('Jenis file ini tidak diizinkan untuk diunggah ke cloud.');
-    }
+    if (raw === 'image/jpg') raw = 'image/jpeg';
     if (ALLOWED_SHARE_MIME_TYPES.indexOf(raw) !== -1) {
       return raw;
+    }
+    if (/html|svg|javascript|ecmascript|xml|x-msdownload|x-sh|php|octet-stream/i.test(raw)) {
+      throw new Error('Jenis file ini tidak diizinkan untuk diunggah ke cloud.');
     }
     var ext = String(filename || '').split('.').pop().toLowerCase();
     if (!raw && ext === 'txt') return 'text/plain';
     if (!raw && ext === 'docx') return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
-    throw new Error('Hanya file PDF, DOCX, JPG, PNG, WebP, GIF, WAV, MP4, WebM, atau TXT yang diizinkan untuk dibagikan.');
+    throw new Error('Hanya file PDF, Word (.docx), JPG, PNG, WebP, GIF, WAV, MP4, WebM, atau TXT yang diizinkan untuk dibagikan.');
   }
 
   async function createSharedLink(result, expiryHours) {
@@ -1900,27 +1901,27 @@
 
         var lblDocxMode = document.createElement('label');
         lblDocxMode.className = 'field compact';
-        lblDocxMode.innerHTML = '<span>Mode Konversi ke Word (.docx)</span>';
+        lblDocxMode.innerHTML = '<span>Pilihan Hasil Word</span>';
         var selDocxMode = document.createElement('select');
         selDocxMode.id = 'pdf-word-mode';
         selDocxMode.innerHTML =
-          '<option value="auto" selected>Otomatis (Teks PDF + OCR Scan bila gambar)</option>' +
-          '<option value="ocr">Paksa Scan OCR Penuh (untuk PDF foto/scan)</option>' +
-          '<option value="images">Tata Letak Persis (Halaman sebagai Gambar HD)</option>';
+          '<option value="auto" selected>Otomatis — Bisa Diedit (Disarankan)</option>' +
+          '<option value="ocr">Baca Teks dari Foto / Scan</option>' +
+          '<option value="images">Gambar Halaman Asli (Tidak Diedit)</option>';
         lblDocxMode.appendChild(selDocxMode);
 
         var lblDocxLang = document.createElement('label');
         lblDocxLang.className = 'field compact';
-        lblDocxLang.innerHTML = '<span>Bahasa OCR (dokumen scan)</span>';
+        lblDocxLang.innerHTML = '<span>Bahasa Tulisan di File</span>';
         var selDocxLang = document.createElement('select');
         selDocxLang.id = 'pdf-word-lang';
         selDocxLang.innerHTML =
-          '<option value="ind+eng" selected>Indonesia &amp; English (Auto)</option>' +
-          '<option value="ind">Bahasa Indonesia (IND)</option>' +
-          '<option value="eng">English (ENG)</option>' +
-          '<option value="msa">Bahasa Malaysia (MS)</option>' +
-          '<option value="chi_sim">Bahasa China / Mandarin (ZH)</option>' +
-          '<option value="jpn">Bahasa Jepang (JP)</option>';
+          '<option value="ind+eng" selected>Indonesia &amp; Inggris (Otomatis)</option>' +
+          '<option value="ind">Bahasa Indonesia</option>' +
+          '<option value="eng">Bahasa Inggris</option>' +
+          '<option value="msa">Bahasa Melayu / Malaysia</option>' +
+          '<option value="chi_sim">Bahasa Mandarin</option>' +
+          '<option value="jpn">Bahasa Jepang</option>';
         lblDocxLang.appendChild(selDocxLang);
 
         var lblDocxTidy = document.createElement('label');
@@ -1932,7 +1933,7 @@
         chkDocxTidy.checked = true;
         chkDocxTidy.style.cssText = 'width: 18px; height: 18px; min-height: 0; padding: 0; margin: 0; flex: 0 0 auto; accent-color: var(--purple);';
         var spanDocxTidy = document.createElement('span');
-        spanDocxTidy.textContent = 'Rapikan judul, paragraf, daftar poin, tabel, spasi & tanda baca otomatis';
+        spanDocxTidy.textContent = 'Rapikan judul, paragraf, daftar poin, tabel, dan spasi secara otomatis';
         lblDocxTidy.append(chkDocxTidy, spanDocxTidy);
 
         selDocxMode.addEventListener('change', function () {
@@ -1944,7 +1945,7 @@
         var lblDocxNote = document.createElement('div');
         lblDocxNote.className = 'option-group note-options';
         lblDocxNote.style.gridColumn = '1 / -1';
-        lblDocxNote.innerHTML = '<span>ℹ</span><p>Hasil berformat standar OOXML (.docx) sehingga langsung dapat dibuka, diedit, dan dibagikan di <strong>Microsoft Word</strong>, <strong>WPS Office</strong>, dan <strong>Google Docs</strong>.</p>';
+        lblDocxNote.innerHTML = '<span>ℹ</span><p>Hasil berbentuk file <strong>Word (.docx)</strong> yang langsung bisa dibuka, diedit, dan dibagikan lewat <strong>Microsoft Word</strong>, <strong>WPS Office</strong>, maupun <strong>Google Docs</strong>.</p>';
 
         docxGroup.append(lblDocxMode, lblDocxLang, lblDocxTidy, lblDocxNote);
         el['conversion-options'].appendChild(docxGroup);
@@ -4770,7 +4771,7 @@
 
         var needsOcrFallback = mode === 'ocr' || (mode === 'auto' && (extractedCharCount < 25 || !pageBlocks.length || brokenGlyphCount >= 3));
         if (needsOcrFallback) {
-          updateProgress(progressBase + 2, 'Menjalankan OCR halaman ' + p + '/' + totalPages + '…');
+          updateProgress(progressBase + 2, 'Membaca tulisan di halaman ' + p + '/' + totalPages + '…');
           var rawCanvas = await renderPdfPageToCanvasForDocx(page, 6000000, 2.1);
           var pre = preprocessCanvasForOcr(rawCanvas);
           rawCanvas.width = 0; rawCanvas.height = 0;
@@ -4845,8 +4846,8 @@
 
     var modeDesc = [];
     if (textPagesUsed) modeDesc.push(textPagesUsed + ' hal teks');
-    if (ocrPagesUsed) modeDesc.push(ocrPagesUsed + ' hal OCR');
-    if (imagePagesUsed) modeDesc.push(imagePagesUsed + ' hal gambar HD');
+    if (ocrPagesUsed) modeDesc.push(ocrPagesUsed + ' hal foto/scan');
+    if (imagePagesUsed) modeDesc.push(imagePagesUsed + ' hal gambar');
     var summaryMeta = totalPages + ' halaman' + (modeDesc.length ? (' · ' + modeDesc.join(' + ')) : '');
     var previewText = mode === 'images' ? '' : docxBlocksToPreviewText(allBlocks);
 
