@@ -13,7 +13,7 @@
   <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css">
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="/_aistudio-iframe.js?v=29045eb3"></script></head>
+<script src="/_aistudio-iframe.js?v=659ba4cc"></script></head>
 <body class="share-page">
   <div class="app-background" aria-hidden="true"><span></span><span></span><span></span></div>
   <main class="public-share-card" id="share-page-content" aria-live="polite">
@@ -148,6 +148,10 @@
           var audio = document.createElement('audio'); audio.src = safeUrl; audio.controls = true; audio.preload = 'metadata'; container.append(audio);
         } else if (mime.indexOf('video/') === 0) {
           var video = document.createElement('video'); video.src = safeUrl; video.controls = true; video.preload = 'metadata'; container.append(video);
+        } else if (mime === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') {
+          var docxNote = document.createElement('p');
+          docxNote.textContent = 'Dokumen Microsoft Word (.docx) siap diunduh dan dibuka di Microsoft Word, WPS Office, atau Google Docs.';
+          container.append(docxNote);
         } else {
           var note = document.createElement('p'); note.textContent = 'Pratinjau tidak tersedia untuk jenis file ini. Gunakan tombol Unduh File untuk membukanya.'; container.append(note);
         }
@@ -196,6 +200,7 @@
       function friendlyMimeType(mimeType) {
         var mime = String(mimeType || '').toLowerCase();
         if (mime === 'application/pdf') return 'PDF';
+        if (mime === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') return 'Word (.docx)';
         if (mime.indexOf('image/') === 0) return 'Gambar';
         if (mime.indexOf('audio/') === 0) return 'Audio';
         if (mime.indexOf('video/') === 0) return 'Video';
