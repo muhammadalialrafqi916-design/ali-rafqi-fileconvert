@@ -61,6 +61,11 @@
       dropTitle: 'Tarik PDF ke sini', requirements: 'atau pilih dari perangkat · PDF · maksimal 4 file',
       accept: 'application/pdf,.pdf', extensions: ['pdf'], maxFiles: 4, runLabel: 'Ubah PDF ke gambar'
     },
+    'pdf-word': {
+      marker: 'PDF → WORD (.DOCX)', title: 'PDF ke Word (.docx)', description: 'Ubah PDF menjadi dokumen Word (.docx) rapi & siap edit di MS Word, WPS Office, dan Google Docs — otomatis memakai OCR jika PDF berisi gambar/scan.',
+      dropTitle: 'Tarik file PDF ke sini', requirements: 'atau pilih dari perangkat · PDF · maksimal 4 file',
+      accept: 'application/pdf,.pdf', extensions: ['pdf'], maxFiles: 4, runLabel: 'Ubah PDF ke Word (.docx)'
+    },
     'compress-pdf': {
       marker: 'KOMPRES PDF', title: 'Kompres PDF ke ukuran lebih kecil', description: 'Kecilkan ukuran PDF dengan preset kualitas atau target ukuran dalam KB.',
       dropTitle: 'Tarik PDF ke sini', requirements: 'atau pilih dari perangkat · PDF · maksimal 4 file · maks. 80 MB per file',
@@ -387,9 +392,9 @@
             }
           } else {
             try {
-              var textContent = await result.blob.text();
+              var textContent = (typeof result.textContent === 'string') ? result.textContent : await result.blob.text();
               await navigator.clipboard.writeText(textContent);
-              showToast('Teks hasil scan berhasil disalin!', 'success');
+              showToast('Teks dokumen berhasil disalin!', 'success');
             } catch (err) {
               showToast('Gagal menyalin teks.', 'error');
             }
@@ -1581,6 +1586,7 @@
     'image/webp',
     'image/gif',
     'application/pdf',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
     'audio/wav',
     'audio/mpeg',
     'audio/mp4',
@@ -1599,7 +1605,8 @@
     }
     var ext = String(filename || '').split('.').pop().toLowerCase();
     if (!raw && ext === 'txt') return 'text/plain';
-    throw new Error('Hanya file PDF, JPG, PNG, WebP, GIF, WAV, MP4, WebM, atau TXT yang diizinkan untuk dibagikan.');
+    if (!raw && ext === 'docx') return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+    throw new Error('Hanya file PDF, DOCX, JPG, PNG, WebP, GIF, WAV, MP4, WebM, atau TXT yang diizinkan untuk dibagikan.');
   }
 
   async function createSharedLink(result, expiryHours) {
@@ -1885,6 +1892,62 @@
 
         groupPdf.appendChild(lblPdfFmt);
         el['conversion-options'].appendChild(groupPdf);
+
+      } else if (toolName === 'pdf-word') {
+        var docxGroup = document.createElement('div');
+        docxGroup.className = 'option-group';
+        docxGroup.style.cssText = 'display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; align-items: end; width: 100%;';
+
+        var lblDocxMode = document.createElement('label');
+        lblDocxMode.className = 'field compact';
+        lblDocxMode.innerHTML = '<span>Mode Konversi ke Word (.docx)</span>';
+        var selDocxMode = document.createElement('select');
+        selDocxMode.id = 'pdf-word-mode';
+        selDocxMode.innerHTML =
+          '<option value="auto" selected>Otomatis (Teks PDF + OCR Scan bila gambar)</option>' +
+          '<option value="ocr">Paksa Scan OCR Penuh (untuk PDF foto/scan)</option>' +
+          '<option value="images">Tata Letak Persis (Halaman sebagai Gambar HD)</option>';
+        lblDocxMode.appendChild(selDocxMode);
+
+        var lblDocxLang = document.createElement('label');
+        lblDocxLang.className = 'field compact';
+        lblDocxLang.innerHTML = '<span>Bahasa OCR (dokumen scan)</span>';
+        var selDocxLang = document.createElement('select');
+        selDocxLang.id = 'pdf-word-lang';
+        selDocxLang.innerHTML =
+          '<option value="ind+eng" selected>Indonesia &amp; English (Auto)</option>' +
+          '<option value="ind">Bahasa Indonesia (IND)</option>' +
+          '<option value="eng">English (ENG)</option>' +
+          '<option value="msa">Bahasa Malaysia (MS)</option>' +
+          '<option value="chi_sim">Bahasa China / Mandarin (ZH)</option>' +
+          '<option value="jpn">Bahasa Jepang (JP)</option>';
+        lblDocxLang.appendChild(selDocxLang);
+
+        var lblDocxTidy = document.createElement('label');
+        lblDocxTidy.className = 'sign-checkbox';
+        lblDocxTidy.style.cssText = 'grid-column: 1 / -1; display: inline-flex; align-items: center; gap: 10px; padding: 4px 0; font-size: 0.78rem; font-weight: 600; color: var(--ink-soft); cursor: pointer;';
+        var chkDocxTidy = document.createElement('input');
+        chkDocxTidy.type = 'checkbox';
+        chkDocxTidy.id = 'pdf-word-tidy';
+        chkDocxTidy.checked = true;
+        chkDocxTidy.style.cssText = 'width: 18px; height: 18px; min-height: 0; padding: 0; margin: 0; flex: 0 0 auto; accent-color: var(--purple);';
+        var spanDocxTidy = document.createElement('span');
+        spanDocxTidy.textContent = 'Rapikan judul, paragraf, daftar poin, tabel, spasi & tanda baca otomatis';
+        lblDocxTidy.append(chkDocxTidy, spanDocxTidy);
+
+        selDocxMode.addEventListener('change', function () {
+          var isImageOnly = this.value === 'images';
+          selDocxLang.disabled = isImageOnly;
+          chkDocxTidy.disabled = isImageOnly;
+        });
+
+        var lblDocxNote = document.createElement('div');
+        lblDocxNote.className = 'option-group note-options';
+        lblDocxNote.style.gridColumn = '1 / -1';
+        lblDocxNote.innerHTML = '<span>ℹ</span><p>Hasil berformat standar OOXML (.docx) sehingga langsung dapat dibuka, diedit, dan dibagikan di <strong>Microsoft Word</strong>, <strong>WPS Office</strong>, dan <strong>Google Docs</strong>.</p>';
+
+        docxGroup.append(lblDocxMode, lblDocxLang, lblDocxTidy, lblDocxNote);
+        el['conversion-options'].appendChild(docxGroup);
 
       } else if (toolName === 'compress-pdf') {
         var compressGroup = document.createElement('div');
@@ -2646,6 +2709,7 @@
       previewBox.style.cssText = 'width: 100%; background: var(--paper-alt); border-radius: 8px; overflow: hidden; display: flex; justify-content: center; align-items: center; border: 1px solid var(--line);';
       var type = result.blob.type || '';
       var isPlainText = type === 'text/plain' || type.indexOf('text/plain') === 0;
+      var isDocx = type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' || /\.docx$/i.test(result.filename || '');
 
       var infoBar = document.createElement('div'); infoBar.style.cssText = 'display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; width: 100%; min-width: 0; max-width: 100%;';
       var copy = document.createElement('div'); copy.style.cssText = 'min-width: 0; max-width: 100%; flex: 1 1 200px; overflow: hidden;';
@@ -2666,6 +2730,36 @@
       } else if (type.startsWith('video/')) {
         var video = document.createElement('video'); video.controls = true; video.src = result.previewUrl; video.style.cssText = 'max-width: 100%; max-height: 300px; display: block;';
         previewBox.append(video);
+      } else if (isDocx) {
+        previewBox.style.flexDirection = 'column';
+        previewBox.style.alignItems = 'stretch';
+
+        var docxBar = document.createElement('div');
+        docxBar.style.cssText = 'display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--line); font-size: 0.78rem; color: var(--ink-soft); width: 100%; background: var(--card);';
+        var docxBadge = document.createElement('strong');
+        docxBadge.style.cssText = 'color: var(--purple); font-size: 0.78rem;';
+        docxBadge.textContent = 'W · Dokumen Word (.docx) · MS Word / WPS / Google Docs';
+        var docxMeta = document.createElement('span');
+        docxMeta.style.cssText = 'color: var(--muted); font-size: 0.75rem;';
+        docxMeta.textContent = result.docxMeta || 'Siap diunduh & diunggah';
+        docxBar.append(docxBadge, docxMeta);
+        previewBox.append(docxBar);
+
+        if (result.previewThumbnailUrl) {
+          var thumbWrap = document.createElement('div');
+          thumbWrap.style.cssText = 'padding: 12px; display: flex; justify-content: center; background: var(--paper-alt);';
+          var thumbImg = document.createElement('img');
+          thumbImg.src = result.previewThumbnailUrl;
+          thumbImg.alt = 'Pratinjau halaman pertama ' + result.filename;
+          thumbImg.style.cssText = 'max-width: 100%; max-height: 240px; object-fit: contain; border-radius: 6px; border: 1px solid var(--line);';
+          thumbWrap.append(thumbImg);
+          previewBox.append(thumbWrap);
+        } else {
+          var docxPreviewBody = document.createElement('pre');
+          docxPreviewBody.style.cssText = 'margin: 0; width: 100%; max-height: 260px; overflow-y: auto; padding: 14px; white-space: pre-wrap; word-break: break-word; font-family: inherit; font-size: 0.88rem; line-height: 1.6; color: var(--ink); box-sizing: border-box;';
+          docxPreviewBody.textContent = result.textContent || '(Dokumen Word berhasil dibuat dan siap dibuka di Word / WPS Office / Google Docs)';
+          previewBox.append(docxPreviewBody);
+        }
       } else if (isPlainText) {
         previewBox.style.flexDirection = 'column';
         previewBox.style.alignItems = 'stretch';
@@ -2729,7 +2823,7 @@
 
         editorBar.append(statsSpan, tidyBtn);
         previewBox.append(editorBar, textarea);
-      } else if (!type.startsWith('image/') && type !== 'application/pdf' && !type.startsWith('audio/') && !type.startsWith('video/') && !isPlainText) {
+      } else {
         var fallback = document.createElement('div'); fallback.style.padding = '20px'; fallback.style.color = 'var(--muted)'; fallback.textContent = 'Pratinjau tidak tersedia';
         previewBox.append(fallback);
       }
@@ -2738,14 +2832,14 @@
       actionsDiv.style.cssText = 'display: flex; flex-wrap: wrap; gap: 6px; align-items: center; max-width: 100%;';
 
       var download = document.createElement('button'); download.className = 'download-one'; download.type = 'button'; download.dataset.downloadResult = String(index);
-      download.innerHTML = isPlainText ? 'Unduh TXT' : 'Unduh';
+      download.textContent = isPlainText ? 'Unduh TXT' : (isDocx ? 'Unduh DOCX' : 'Unduh');
       actionsDiv.append(download);
 
-      if (type.startsWith('image/') || isPlainText) {
+      if (type.startsWith('image/') || isPlainText || (isDocx && result.textContent)) {
         var copyBtn = document.createElement('button');
         copyBtn.className = 'download-one';
         copyBtn.type = 'button';
-        copyBtn.textContent = isPlainText ? 'Salin Teks' : 'copy';
+        copyBtn.textContent = (isPlainText || isDocx) ? 'Salin Teks' : 'copy';
         copyBtn.dataset.copyResult = String(index);
         actionsDiv.append(copyBtn);
       }
@@ -2891,6 +2985,33 @@
             var extracted = await extractPdfToImages(state.files[k], mimeType, targetPdfFmt, 0.9);
             outputs = outputs.concat(extracted);
           } catch (e) { state.lastFailures.push({ file: state.files[k].name, error: e.message }); }
+        }
+      } else if (tool === 'pdf-word') {
+        var pwModeEl = document.getElementById('pdf-word-mode');
+        var pwLangEl = document.getElementById('pdf-word-lang');
+        var pwTidyEl = document.getElementById('pdf-word-tidy');
+        var pwMode = pwModeEl ? pwModeEl.value : 'auto';
+        var pwLang = pwLangEl ? pwLangEl.value : 'ind+eng';
+        var pwTidy = pwTidyEl ? Boolean(pwTidyEl.checked) : true;
+
+        updateProgress(5, 'Menyiapkan mesin PDF & pembuat DOCX...');
+        await loadLibrary('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js', 'pdfjsLib');
+        await loadLibrary('https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js', 'JSZip');
+        configurePdfWorker();
+
+        for (var pw = 0; pw < state.files.length; pw++) {
+          updateProgress(8 + ((pw / state.files.length) * 85), 'Mengonversi PDF ke Word ' + (pw + 1) + '/' + state.files.length);
+          try {
+            outputs.push(await convertPdfToDocx(state.files[pw], {
+              mode: pwMode,
+              lang: pwLang,
+              tidy: pwTidy,
+              fileIndex: pw,
+              fileCount: state.files.length
+            }));
+          } catch (e) {
+            state.lastFailures.push({ file: state.files[pw].name, error: e.message });
+          }
         }
       } else if (tool === 'video-audio') {
         updateProgress(5, 'Mengekstrak audio murni...');
@@ -3718,7 +3839,8 @@
       }
     }
 
-    var p2 = getPercentile(0.02);
+    // Pastikan halaman putih bersih dengan teks tipis (< 2% area gelap) tidak ikut dianggap hitam
+    var p2 = Math.min(175, getPercentile(0.005));
     var p96 = Math.max(p2 + 30, getPercentile(0.96));
     var span = p96 - p2;
 
@@ -3895,6 +4017,848 @@
       results.push({ blob: blob, filename: baseName + '_Hal' + i + '.' + extension, sourceName: file.name + ' (Hal ' + i + ')' });
     }
     return results;
+  }
+
+  function countBrokenPdfGlyphsEs5(input) {
+    var normalized = String(input == null ? '' : input).replace(/[\uF0B7\uF0A7\uF076\uF0FC\uF0D8]/g, '•');
+    var matches = normalized.match(/[\uE000-\uF8FF\uFFFD]/g);
+    return matches ? matches.length : 0;
+  }
+
+  function sanitizeDocxXmlText(input) {
+    var raw = String(input == null ? '' : input)
+      .replace(/\uFB00/g, 'ff')
+      .replace(/\uFB01/g, 'fi')
+      .replace(/\uFB02/g, 'fl')
+      .replace(/\uFB03/g, 'ffi')
+      .replace(/\uFB04/g, 'ffl')
+      .replace(/[\uF0B7\uF0A7\uF076\uF0FC\uF0D8]/g, '•')
+      .replace(/\u00A0/g, ' ');
+    var out = '';
+    for (var i = 0; i < raw.length; i++) {
+      var code = raw.charCodeAt(i);
+      if (code >= 0xD800 && code <= 0xDBFF) {
+        var next = i + 1 < raw.length ? raw.charCodeAt(i + 1) : 0;
+        if (next >= 0xDC00 && next <= 0xDFFF) {
+          out += raw.charAt(i) + raw.charAt(i + 1);
+          i++;
+        }
+        continue;
+      }
+      if (code >= 0xDC00 && code <= 0xDFFF) continue;
+      if ((code >= 0x7F && code <= 0x9F) || (code >= 0xE000 && code <= 0xF8FF) || code === 0xFFFD) continue;
+      if (code === 0x09 || code === 0x0A || code === 0x0D || (code >= 0x20 && code <= 0xD7FF) || (code >= 0xF900 && code <= 0xFFFC)) {
+        out += raw.charAt(i);
+      }
+    }
+    return out;
+  }
+
+  function escapeDocxXml(input) {
+    return sanitizeDocxXmlText(input)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&apos;');
+  }
+
+  function mergeDocxRunsEs5(runs) {
+    var merged = [];
+    for (var i = 0; i < runs.length; i++) {
+      var run = runs[i];
+      var clean = sanitizeDocxXmlText(run && run.text);
+      if (!clean) continue;
+      var prev = merged.length ? merged[merged.length - 1] : null;
+      if (prev && Boolean(prev.bold) === Boolean(run.bold) && Boolean(prev.italic) === Boolean(run.italic)) {
+        prev.text += clean;
+      } else {
+        merged.push({ text: clean, bold: Boolean(run.bold), italic: Boolean(run.italic) });
+      }
+    }
+    return merged;
+  }
+
+  function groupPdfSpansToVisualLinesEs5(spans) {
+    if (!spans.length) return [];
+    var sorted = spans.slice().sort(function (a, b) { return (a.yTop - b.yTop) || (a.x - b.x); });
+    var rawGroups = [];
+    for (var i = 0; i < sorted.length; i++) {
+      var span = sorted[i];
+      var lastGroup = rawGroups.length ? rawGroups[rawGroups.length - 1] : null;
+      if (!lastGroup) {
+        rawGroups.push([span]);
+        continue;
+      }
+      var baseY = lastGroup[0].yTop;
+      var avgFont = Math.max(8, lastGroup[0].fontSize);
+      if (Math.abs(span.yTop - baseY) <= Math.max(3, avgFont * 0.45)) {
+        lastGroup.push(span);
+      } else {
+        rawGroups.push([span]);
+      }
+    }
+
+    var lines = [];
+    for (var g = 0; g < rawGroups.length; g++) {
+      var group = rawGroups[g];
+      group.sort(function (a, b) { return a.x - b.x; });
+      var fontSorted = group.slice().sort(function (a, b) { return a.fontSize - b.fontSize; });
+      var medianFont = (fontSorted[Math.floor(fontSorted.length / 2)] || { fontSize: 11 }).fontSize || 11;
+      var columns = [];
+      var curCol = null;
+
+      for (var j = 0; j < group.length; j++) {
+        var sp = group[j];
+        var spanW = sp.endX > sp.x ? sp.endX - sp.x : sp.text.length * sp.fontSize * 0.48;
+        var effEndX = sp.x + spanW;
+
+        if (!curCol) {
+          curCol = { x: sp.x, endX: effEndX, runs: [{ text: sp.text, bold: sp.bold, italic: sp.italic }], text: sp.text };
+          continue;
+        }
+
+        var gap = sp.x - curCol.endX;
+        var colThreshold = Math.max(24, medianFont * 2.1);
+        var spaceThreshold = Math.max(1.2, medianFont * 0.16);
+
+        if (gap >= colThreshold && curCol.text.trim() && sp.text.trim()) {
+          curCol.runs = mergeDocxRunsEs5(curCol.runs);
+          curCol.text = curCol.runs.map(function (r) { return r.text; }).join('').trim();
+          columns.push(curCol);
+          curCol = { x: sp.x, endX: effEndX, runs: [{ text: sp.text, bold: sp.bold, italic: sp.italic }], text: sp.text };
+        } else {
+          var lastChar = curCol.text.slice(-1);
+          var firstChar = sp.text.charAt(0);
+          var needsSpace = gap >= spaceThreshold && lastChar && firstChar && !/\s/.test(lastChar) && !/\s/.test(firstChar);
+          if (needsSpace) {
+            curCol.runs.push({ text: ' ', bold: sp.bold, italic: sp.italic });
+            curCol.text += ' ';
+          }
+          curCol.runs.push({ text: sp.text, bold: sp.bold, italic: sp.italic });
+          curCol.text += sp.text;
+          curCol.endX = Math.max(curCol.endX, effEndX);
+        }
+      }
+
+      if (curCol) {
+        curCol.runs = mergeDocxRunsEs5(curCol.runs);
+        curCol.text = curCol.runs.map(function (r) { return r.text; }).join('').trim();
+        if (curCol.text) columns.push(curCol);
+      }
+      if (!columns.length) continue;
+
+      var fullText = columns.map(function (c) { return c.text; }).join(' ').replace(/\s+/g, ' ').trim();
+      if (!fullText) continue;
+
+      var boldChars = 0;
+      var totalChars = 0;
+      for (var cIdx = 0; cIdx < columns.length; cIdx++) {
+        for (var rIdx = 0; rIdx < columns[cIdx].runs.length; rIdx++) {
+          var rLen = columns[cIdx].runs[rIdx].text.replace(/\s+/g, '').length;
+          totalChars += rLen;
+          if (columns[cIdx].runs[rIdx].bold) boldChars += rLen;
+        }
+      }
+
+      lines.push({
+        yTop: group[0].yTop,
+        minX: columns[0].x,
+        maxX: columns[columns.length - 1].endX,
+        fontSize: medianFont,
+        columns: columns,
+        text: fullText,
+        mostlyBold: totalChars > 0 && (boldChars / totalChars) >= 0.72
+      });
+    }
+    return lines;
+  }
+
+  function joinDocxWrappedRunsEs5(prevRuns, nextRuns) {
+    var prevClone = prevRuns.map(function (r) { return { text: r.text, bold: r.bold, italic: r.italic }; });
+    var nextClone = nextRuns.map(function (r) { return { text: r.text, bold: r.bold, italic: r.italic }; });
+    var lastPrev = prevClone[prevClone.length - 1];
+    var firstNext = nextClone[0];
+    if (lastPrev && firstNext) {
+      var prevTrim = lastPrev.text.replace(/\s+$/, '');
+      var nextTrim = firstNext.text.replace(/^\s+/, '');
+      if (/[A-Za-z]-$/.test(prevTrim) && /^[a-z]/.test(nextTrim)) {
+        lastPrev.text = prevTrim.slice(0, -1);
+        firstNext.text = nextTrim;
+        return mergeDocxRunsEs5(prevClone.concat(nextClone));
+      }
+      lastPrev.text = prevTrim;
+      firstNext.text = nextTrim;
+      return mergeDocxRunsEs5(prevClone.concat([{ text: ' ', bold: lastPrev.bold, italic: lastPrev.italic }], nextClone));
+    }
+    return mergeDocxRunsEs5(prevClone.concat(nextClone));
+  }
+
+  function stripDocxMarkerFromRunsEs5(runs, markerLen) {
+    var remaining = markerLen;
+    var out = [];
+    for (var i = 0; i < runs.length; i++) {
+      var r = runs[i];
+      if (remaining <= 0) {
+        out.push({ text: r.text, bold: r.bold, italic: r.italic });
+      } else if (r.text.length <= remaining) {
+        remaining -= r.text.length;
+      } else {
+        out.push({ text: r.text.slice(remaining), bold: r.bold, italic: r.italic });
+        remaining = 0;
+      }
+    }
+    return mergeDocxRunsEs5(out);
+  }
+
+  function reconstructPdfLinesToBlocksEs5(lines, pageWidth, tidy) {
+    if (!lines.length) return [];
+
+    var weights = [];
+    for (var w = 0; w < lines.length; w++) {
+      var len = lines[w].text.replace(/\s+/g, '').length;
+      if (len > 0) weights.push({ size: Math.round(lines[w].fontSize * 2) / 2, weight: len });
+    }
+    weights.sort(function (a, b) { return a.size - b.size; });
+    var totalW = weights.reduce(function (acc, item) { return acc + item.weight; }, 0);
+    var bodySize = 11;
+    var accW = 0;
+    for (var wi = 0; wi < weights.length; wi++) {
+      accW += weights[wi].weight;
+      if (accW >= totalW / 2) { bodySize = weights[wi].size; break; }
+    }
+
+    var steps = [];
+    for (var s = 1; s < lines.length; s++) {
+      var dyStep = lines[s].yTop - lines[s - 1].yTop;
+      if (dyStep > 4 && dyStep < 60) steps.push(dyStep);
+    }
+    steps.sort(function (a, b) { return a - b; });
+    var medianStep = steps.length ? steps[Math.floor(steps.length / 2)] : 14;
+
+    var blocks = [];
+    var i = 0;
+    var lastParaYTop = -1;
+    var lastParaLeftX = 0;
+
+    while (i < lines.length) {
+      var line = lines[i];
+
+      if (line.columns.length >= 2) {
+        var endIdx = i + 1;
+        while (endIdx < lines.length && lines[endIdx].columns.length >= 2 && (lines[endIdx].yTop - lines[endIdx - 1].yTop) <= medianStep * 2.4) {
+          endIdx++;
+        }
+
+        if ((endIdx - i) >= 2 || line.columns.length >= 3) {
+          var rowSpan = endIdx - i;
+          var maxCols = 0;
+          var col0LenSum = 0;
+          var col1LenSum = 0;
+          for (var rr = i; rr < endIdx; rr++) {
+            maxCols = Math.max(maxCols, lines[rr].columns.length);
+            col0LenSum += (lines[rr].columns[0] ? lines[rr].columns[0].text.length : 0);
+            col1LenSum += (lines[rr].columns[1] ? lines[rr].columns[1].text.length : 0);
+          }
+
+          var isTwoColProse = maxCols === 2 && rowSpan >= 4 && (col0LenSum / rowSpan) >= 28 && (col1LenSum / rowSpan) >= 28;
+          if (isTwoColProse) {
+            var leftLines = [];
+            var rightLines = [];
+            for (var pIdx = i; pIdx < endIdx; pIdx++) {
+              var c0 = lines[pIdx].columns[0];
+              var c1 = lines[pIdx].columns[1];
+              if (c0 && c0.text) {
+                leftLines.push({
+                  yTop: lines[pIdx].yTop, minX: c0.x, maxX: c0.endX, fontSize: lines[pIdx].fontSize,
+                  columns: [c0], text: c0.text, mostlyBold: c0.runs.every(function (r) { return r.bold; })
+                });
+              }
+              if (c1 && c1.text) {
+                rightLines.push({
+                  yTop: lines[pIdx].yTop, minX: c1.x, maxX: c1.endX, fontSize: lines[pIdx].fontSize,
+                  columns: [c1], text: c1.text, mostlyBold: c1.runs.every(function (r) { return r.bold; })
+                });
+              }
+            }
+            blocks = blocks.concat(reconstructPdfLinesToBlocksEs5(leftLines, pageWidth, tidy));
+            blocks = blocks.concat(reconstructPdfLinesToBlocksEs5(rightLines, pageWidth, tidy));
+            lastParaYTop = -1;
+            i = endIdx;
+            continue;
+          }
+
+          var tableRows = [];
+          for (var tr = i; tr < endIdx; tr++) {
+            var rowCells = [];
+            for (var tc = 0; tc < maxCols; tc++) {
+              var cellCol = lines[tr].columns[tc];
+              rowCells.push(cellCol ? cellCol.runs : [{ text: '' }]);
+            }
+            tableRows.push(rowCells);
+          }
+          blocks.push({ type: 'table', rows: tableRows });
+          lastParaYTop = -1;
+          i = endIdx;
+          continue;
+        }
+      }
+
+      var rawRuns = [];
+      for (var c = 0; c < line.columns.length; c++) {
+        if (c > 0) rawRuns.push({ text: '   ' });
+        rawRuns = rawRuns.concat(line.columns[c].runs);
+      }
+      var combinedRuns = mergeDocxRunsEs5(rawRuns);
+      var lineText = combinedRuns.map(function (r) { return r.text; }).join('').trim();
+      if (!lineText) { i++; continue; }
+
+      var bulletMatch = lineText.match(/^([•●○▪▫‣◦]|[-*])\s+(.+)$/);
+      if (bulletMatch) {
+        var strippedB = stripDocxMarkerFromRunsEs5(combinedRuns, bulletMatch[0].length - bulletMatch[2].length);
+        blocks.push({ type: 'bullet', runs: strippedB.length ? strippedB : [{ text: bulletMatch[2] }] });
+        lastParaYTop = line.yTop;
+        lastParaLeftX = line.minX;
+        i++;
+        continue;
+      }
+
+      var numMatch = lineText.match(/^((?:\d{1,3}|[A-Za-z])[.)])\s+(.+)$/);
+      if (numMatch) {
+        var strippedN = stripDocxMarkerFromRunsEs5(combinedRuns, numMatch[0].length - numMatch[2].length);
+        blocks.push({ type: 'numbered', marker: numMatch[1], runs: strippedN.length ? strippedN : [{ text: numMatch[2] }] });
+        lastParaYTop = line.yTop;
+        lastParaLeftX = line.minX;
+        i++;
+        continue;
+      }
+
+      var sizeRatio = line.fontSize / Math.max(8, bodySize);
+      var isShortLine = lineText.length <= 120;
+      var isAllCapsHeading = lineText.length >= 4 && lineText.length <= 75 && /[A-Z]/.test(lineText) && !/[a-z]/.test(lineText) && line.mostlyBold;
+      var centered = line.minX > pageWidth * 0.18 && Math.abs(((line.minX + line.maxX) / 2) - (pageWidth / 2)) < pageWidth * 0.08 && (line.maxX - line.minX) < pageWidth * 0.65;
+
+      if (isShortLine && sizeRatio >= 1.42) {
+        blocks.push({ type: 'heading1', runs: combinedRuns.map(function (r) { return { text: r.text, bold: true, italic: r.italic }; }), align: centered ? 'center' : 'left' });
+        lastParaYTop = -1;
+        i++;
+        continue;
+      }
+      if (isShortLine && (sizeRatio >= 1.18 || isAllCapsHeading)) {
+        blocks.push({ type: 'heading2', runs: combinedRuns.map(function (r) { return { text: r.text, bold: true, italic: r.italic }; }), align: centered ? 'center' : 'left' });
+        lastParaYTop = -1;
+        i++;
+        continue;
+      }
+      if (line.mostlyBold && lineText.length <= 75 && !/[,;]$/.test(lineText) && (sizeRatio >= 1.05 || (lastParaYTop === -1 && blocks.length === 0) || (lastParaYTop !== -1 && (line.yTop - lastParaYTop) > medianStep * 1.45))) {
+        blocks.push({ type: 'heading3', runs: combinedRuns.map(function (r) { return { text: r.text, bold: true, italic: r.italic }; }), align: centered ? 'center' : 'left' });
+        lastParaYTop = -1;
+        i++;
+        continue;
+      }
+
+      var prevBlock = blocks.length ? blocks[blocks.length - 1] : null;
+      var dy = lastParaYTop > -1 ? line.yTop - lastParaYTop : 9999;
+      var prevText = (prevBlock && prevBlock.type === 'paragraph') ? prevBlock.runs.map(function (r) { return r.text; }).join('').trim() : '';
+      var canMerge = tidy && prevBlock && prevBlock.type === 'paragraph' && dy <= medianStep * 1.55 && Math.abs(line.minX - lastParaLeftX) < 35 && prevText.length >= 24 && !/[.!?:]$/.test(prevText);
+
+      if (canMerge) {
+        prevBlock.runs = joinDocxWrappedRunsEs5(prevBlock.runs, combinedRuns);
+        lastParaYTop = line.yTop;
+      } else {
+        blocks.push({ type: 'paragraph', runs: combinedRuns, align: centered ? 'center' : 'left' });
+        lastParaYTop = line.yTop;
+        lastParaLeftX = line.minX;
+      }
+      i++;
+    }
+
+    if (tidy) {
+      for (var bi = 0; bi < blocks.length; bi++) {
+        var blk = blocks[bi];
+        if (blk.runs && blk.runs.length === 1 && blk.type === 'paragraph') {
+          blk.runs[0].text = normalizeOcrLinePunctuation(blk.runs[0].text);
+        }
+      }
+    }
+    return blocks;
+  }
+
+  function reconstructPdfPageBlocksEs5(items, styles, pageWidth, pageHeight, tidy) {
+    var spans = [];
+    for (var i = 0; i < items.length; i++) {
+      var item = items[i];
+      var rawStr = sanitizeDocxXmlText(item && item.str ? item.str : '');
+      if (!rawStr || !rawStr.trim()) continue;
+      var t = (Array.isArray(item.transform) && item.transform.length >= 6) ? item.transform : [11, 0, 0, 11, 50, 750];
+      var fontSize = Math.max(6, Math.round((Math.hypot(t[0], t[1]) || item.height || 11) * 10) / 10);
+      var x = Number(t[4]) || 0;
+      var yTop = pageHeight - (Number(t[5]) || 0);
+      var width = Math.max(0, Number(item.width) || 0);
+      var styleMeta = (item.fontName && styles && styles[item.fontName]) || {};
+      var combinedFont = String(item.fontName || '') + ' ' + String(styleMeta.fontFamily || '');
+      spans.push({
+        x: x,
+        endX: x + width,
+        yTop: yTop,
+        fontSize: fontSize,
+        bold: /bold|black|heavy|demi|semibold|extrabold|ultrabold/i.test(combinedFont),
+        italic: /italic|oblique|slant/i.test(combinedFont),
+        text: rawStr
+      });
+    }
+    var lines = groupPdfSpansToVisualLinesEs5(spans);
+    return reconstructPdfLinesToBlocksEs5(lines, pageWidth, tidy);
+  }
+
+  function ocrTextToDocxBlocksEs5(text) {
+    var normalized = sanitizeDocxXmlText(text).replace(/\r\n/g, '\n');
+    var lines = normalized.split('\n');
+    var blocks = [];
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i].trim();
+      if (!line) continue;
+      var bulletMatch = line.match(/^([•●○▪▫‣]|[-*])\s+(.+)$/);
+      if (bulletMatch) {
+        blocks.push({ type: 'bullet', runs: [{ text: bulletMatch[2].trim() }] });
+        continue;
+      }
+      var numMatch = line.match(/^((?:\d{1,3}|[A-Za-z])[.)])\s+(.+)$/);
+      if (numMatch) {
+        blocks.push({ type: 'numbered', marker: numMatch[1], runs: [{ text: numMatch[2].trim() }] });
+        continue;
+      }
+      var nextBlank = (i + 1 >= lines.length) || !lines[i + 1].trim();
+      var isCapsHeader = line.length >= 4 && line.length <= 75 && /[A-Z]/.test(line) && !/[a-z]/.test(line) && nextBlank;
+      if (isCapsHeader) {
+        blocks.push({ type: 'heading2', runs: [{ text: line, bold: true }] });
+        continue;
+      }
+      blocks.push({ type: 'paragraph', runs: [{ text: line }] });
+    }
+    return blocks;
+  }
+
+  function renderDocxRunXmlEs5(run) {
+    var safeText = escapeDocxXml(run.text);
+    if (!safeText) return '';
+    var rPrParts = [];
+    if (run.bold) rPrParts.push('<w:b/>');
+    if (run.italic) rPrParts.push('<w:i/>');
+    var rPr = rPrParts.length ? ('<w:rPr>' + rPrParts.join('') + '</w:rPr>') : '';
+    return '<w:r>' + rPr + '<w:t xml:space="preserve">' + safeText + '</w:t></w:r>';
+  }
+
+  function renderDocxBlockXmlEs5(block) {
+    if (block.type === 'pageBreak') {
+      return '<w:p><w:r><w:br w:type="page"/></w:r></w:p>';
+    }
+    if (block.type === 'image') {
+      var cx = Math.max(100000, Math.round(block.widthEmu));
+      var cy = Math.max(100000, Math.round(block.heightEmu));
+      var docPrId = Math.max(1, Number(block.docPrId) || 1);
+      var imgName = escapeDocxXml(block.name || 'page.jpg');
+      var relId = escapeDocxXml(block.relationshipId);
+      return (
+        '<w:p><w:pPr><w:jc w:val="center"/><w:spacing w:before="0" w:after="120"/></w:pPr><w:r><w:drawing>' +
+        '<wp:inline distT="0" distB="0" distL="0" distR="0" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing">' +
+        '<wp:extent cx="' + cx + '" cy="' + cy + '"/>' +
+        '<wp:effectExtent l="0" t="0" r="0" b="0"/>' +
+        '<wp:docPr id="' + docPrId + '" name="' + imgName + '"/>' +
+        '<wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" noChangeAspect="1"/></wp:cNvGraphicFramePr>' +
+        '<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">' +
+        '<a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">' +
+        '<pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">' +
+        '<pic:nvPicPr><pic:cNvPr id="' + docPrId + '" name="' + imgName + '"/><pic:cNvPicPr/></pic:nvPicPr>' +
+        '<pic:blipFill><a:blip r:embed="' + relId + '"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>' +
+        '<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="' + cx + '" cy="' + cy + '"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>' +
+        '</pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>'
+      );
+    }
+    if (block.type === 'table') {
+      var colCount = 1;
+      for (var r0 = 0; r0 < block.rows.length; r0++) colCount = Math.max(colCount, block.rows[r0].length);
+      var colW = Math.max(1200, Math.floor(9638 / colCount));
+      var gridCols = '';
+      for (var g = 0; g < colCount; g++) gridCols += '<w:gridCol w:w="' + colW + '"/>';
+      var rowsXml = block.rows.map(function (row) {
+        var cellsXml = '';
+        for (var c = 0; c < colCount; c++) {
+          var cellRuns = row[c] || [{ text: '' }];
+          var cellRunsXml = cellRuns.map(renderDocxRunXmlEs5).join('');
+          cellsXml += '<w:tc><w:tcPr><w:tcW w:w="' + colW + '" w:type="dxa"/><w:tcMar><w:top w:w="80" w:type="dxa"/><w:left w:w="110" w:type="dxa"/><w:bottom w:w="80" w:type="dxa"/><w:right w:w="110" w:type="dxa"/></w:tcMar></w:tcPr><w:p><w:pPr><w:spacing w:before="0" w:after="40"/></w:pPr>' + cellRunsXml + '</w:p></w:tc>';
+        }
+        return '<w:tr>' + cellsXml + '</w:tr>';
+      }).join('');
+      return (
+        '<w:tbl><w:tblPr><w:tblW w:w="9638" w:type="dxa"/><w:tblBorders>' +
+        '<w:top w:val="single" w:sz="4" w:space="0" w:color="D1D5DB"/>' +
+        '<w:left w:val="single" w:sz="4" w:space="0" w:color="D1D5DB"/>' +
+        '<w:bottom w:val="single" w:sz="4" w:space="0" w:color="D1D5DB"/>' +
+        '<w:right w:val="single" w:sz="4" w:space="0" w:color="D1D5DB"/>' +
+        '<w:insideH w:val="single" w:sz="4" w:space="0" w:color="E5E7EB"/>' +
+        '<w:insideV w:val="single" w:sz="4" w:space="0" w:color="E5E7EB"/>' +
+        '</w:tblBorders></w:tblPr><w:tblGrid>' + gridCols + '</w:tblGrid>' + rowsXml + '</w:tbl>' +
+        '<w:p><w:pPr><w:spacing w:before="0" w:after="80"/></w:pPr></w:p>'
+      );
+    }
+    if (block.type === 'bullet') {
+      return '<w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr>' + block.runs.map(renderDocxRunXmlEs5).join('') + '</w:p>';
+    }
+    if (block.type === 'numbered') {
+      return '<w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:ind w:left="480" w:hanging="320"/><w:spacing w:before="0" w:after="90" w:line="276" w:lineRule="auto"/></w:pPr>' + renderDocxRunXmlEs5({ text: block.marker + ' ', bold: true }) + block.runs.map(renderDocxRunXmlEs5).join('') + '</w:p>';
+    }
+    var pPrParts = [];
+    if (block.type === 'heading1') pPrParts.push('<w:pStyle w:val="Heading1"/>');
+    else if (block.type === 'heading2') pPrParts.push('<w:pStyle w:val="Heading2"/>');
+    else if (block.type === 'heading3') pPrParts.push('<w:pStyle w:val="Heading3"/>');
+    if (block.align === 'center') pPrParts.push('<w:jc w:val="center"/>');
+    else if (block.align === 'right') pPrParts.push('<w:jc w:val="right"/>');
+    var pPr = pPrParts.length ? ('<w:pPr>' + pPrParts.join('') + '</w:pPr>') : '';
+    return '<w:p>' + pPr + block.runs.map(renderDocxRunXmlEs5).join('') + '</w:p>';
+  }
+
+  function buildDocxPackageIntoZip(zip, opts) {
+    var title = escapeDocxXml(opts.title || 'Dokumen Hasil Konversi PDF');
+    var creator = escapeDocxXml('AliDev File Studio');
+    var nowIso = new Date().toISOString().replace(/\.\d+Z$/, 'Z');
+    var images = opts.images || [];
+    var hasJpg = images.some(function (im) { return im.contentType === 'image/jpeg'; });
+    var hasPng = images.some(function (im) { return im.contentType === 'image/png'; });
+
+    var contentTypesXml =
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+      '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+      '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
+      '<Default Extension="xml" ContentType="application/xml"/>' +
+      (hasJpg ? '<Default Extension="jpg" ContentType="image/jpeg"/>' : '') +
+      (hasPng ? '<Default Extension="png" ContentType="image/png"/>' : '') +
+      '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>' +
+      '<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>' +
+      '<Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/>' +
+      '<Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/>' +
+      '<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/>' +
+      '<Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/>' +
+      '</Types>';
+
+    var rootRelsXml =
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+      '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+      '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>' +
+      '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/>' +
+      '<Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties" Target="docProps/app.xml"/>' +
+      '</Relationships>';
+
+    var imageRels = images.map(function (img) {
+      return '<Relationship Id="' + escapeDocxXml(img.relationshipId) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/' + escapeDocxXml(img.filename) + '"/>';
+    }).join('');
+
+    var docRelsXml =
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+      '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+      '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>' +
+      '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings" Target="settings.xml"/>' +
+      '<Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/>' +
+      imageRels +
+      '</Relationships>';
+
+    var stylesXml =
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+      '<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
+      '<w:docDefaults>' +
+      '<w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:cs="Calibri"/><w:color w:val="1F2937"/><w:sz w:val="22"/><w:szCs w:val="22"/><w:lang w:val="id-ID" w:eastAsia="en-US" w:bidi="ar-SA"/></w:rPr></w:rPrDefault>' +
+      '<w:pPrDefault><w:pPr><w:spacing w:before="0" w:after="120" w:line="276" w:lineRule="auto"/></w:pPr></w:pPrDefault>' +
+      '</w:docDefaults>' +
+      '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>' +
+      '<w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/>' +
+      '<w:pPr><w:keepNext/><w:spacing w:before="240" w:after="120" w:line="264" w:lineRule="auto"/></w:pPr>' +
+      '<w:rPr><w:b/><w:color w:val="111827"/><w:sz w:val="34"/><w:szCs w:val="34"/></w:rPr></w:style>' +
+      '<w:style w:type="paragraph" w:styleId="Heading2"><w:name w:val="heading 2"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/>' +
+      '<w:pPr><w:keepNext/><w:spacing w:before="200" w:after="90" w:line="264" w:lineRule="auto"/></w:pPr>' +
+      '<w:rPr><w:b/><w:color w:val="1E293B"/><w:sz w:val="28"/><w:szCs w:val="28"/></w:rPr></w:style>' +
+      '<w:style w:type="paragraph" w:styleId="Heading3"><w:name w:val="heading 3"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/>' +
+      '<w:pPr><w:keepNext/><w:spacing w:before="140" w:after="70" w:line="264" w:lineRule="auto"/></w:pPr>' +
+      '<w:rPr><w:b/><w:color w:val="334155"/><w:sz w:val="24"/><w:szCs w:val="24"/></w:rPr></w:style>' +
+      '<w:style w:type="paragraph" w:styleId="ListParagraph"><w:name w:val="List Paragraph"/><w:basedOn w:val="Normal"/><w:qFormat/>' +
+      '<w:pPr><w:ind w:left="480"/><w:spacing w:before="0" w:after="80" w:line="276" w:lineRule="auto"/></w:pPr></w:style>' +
+      '</w:styles>';
+
+    var settingsXml =
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+      '<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
+      '<w:zoom w:percent="100"/><w:defaultTabStop w:val="720"/>' +
+      '<w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat>' +
+      '</w:settings>';
+
+    var numberingXml =
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+      '<w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
+      '<w:abstractNum w:abstractNumId="0">' +
+      '<w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="bullet"/><w:lvlText w:val="•"/><w:lvlJc w:val="left"/>' +
+      '<w:pPr><w:ind w:left="540" w:hanging="300"/></w:pPr><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/></w:rPr></w:lvl>' +
+      '</w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num></w:numbering>';
+
+    var coreXml =
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+      '<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">' +
+      '<dc:title>' + title + '</dc:title><dc:creator>' + creator + '</dc:creator><cp:lastModifiedBy>' + creator + '</cp:lastModifiedBy>' +
+      '<dcterms:created xsi:type="dcterms:W3CDTF">' + nowIso + '</dcterms:created><dcterms:modified xsi:type="dcterms:W3CDTF">' + nowIso + '</dcterms:modified></cp:coreProperties>';
+
+    var appXml =
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+      '<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Application>AliDev File Studio</Application><AppVersion>1.0</AppVersion></Properties>';
+
+    var bodyBlocks = opts.blocks && opts.blocks.length ? opts.blocks : [{ type: 'paragraph', runs: [{ text: '' }] }];
+    var bodyXml = bodyBlocks.map(renderDocxBlockXmlEs5).join('');
+    var sectXml = opts.landscape
+      ? '<w:sectPr><w:pgSz w:w="16838" w:h="11906" w:orient="landscape"/><w:pgMar w:top="850" w:right="850" w:bottom="850" w:left="850" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr>'
+      : '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr>';
+
+    var docXml =
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+      '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing">' +
+      '<w:body>' + bodyXml + sectXml + '</w:body></w:document>';
+
+    zip.file('[Content_Types].xml', contentTypesXml);
+    zip.file('_rels/.rels', rootRelsXml);
+    zip.file('docProps/core.xml', coreXml);
+    zip.file('docProps/app.xml', appXml);
+    zip.file('word/document.xml', docXml);
+    zip.file('word/styles.xml', stylesXml);
+    zip.file('word/settings.xml', settingsXml);
+    zip.file('word/numbering.xml', numberingXml);
+    zip.file('word/_rels/document.xml.rels', docRelsXml);
+    for (var im = 0; im < images.length; im++) {
+      zip.file('word/media/' + images[im].filename, images[im].data);
+    }
+  }
+
+  function docxBlocksToPreviewText(blocks) {
+    var out = [];
+    for (var i = 0; i < blocks.length; i++) {
+      var b = blocks[i];
+      if (b.type === 'pageBreak') {
+        out.push('— Halaman Berikutnya —');
+      } else if (b.type === 'bullet') {
+        out.push('• ' + b.runs.map(function (r) { return r.text; }).join(''));
+      } else if (b.type === 'numbered') {
+        out.push(b.marker + ' ' + b.runs.map(function (r) { return r.text; }).join(''));
+      } else if (b.type === 'table') {
+        for (var r = 0; r < b.rows.length; r++) {
+          var rowText = b.rows[r].map(function (cell) {
+            return cell.map(function (run) { return run.text; }).join('').trim();
+          }).join('  |  ');
+          if (rowText.trim()) out.push(rowText);
+        }
+      } else if (b.runs) {
+        var line = b.runs.map(function (r) { return r.text; }).join('').trim();
+        if (line) out.push(line);
+      }
+    }
+    return out.join('\n\n').trim();
+  }
+
+  async function renderPdfPageToCanvasForDocx(page, maxPixels, targetScale) {
+    var baseView = page.getViewport({ scale: 1 });
+    var scale = targetScale || 2.0;
+    while ((baseView.width * scale) * (baseView.height * scale) > (maxPixels || 5500000)) {
+      scale *= 0.9;
+    }
+    var view = page.getViewport({ scale: scale });
+    var canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.ceil(view.width));
+    canvas.height = Math.max(1, Math.ceil(view.height));
+    var ctx = canvas.getContext('2d', { alpha: false });
+    if (!ctx) throw new Error('Browser tidak dapat membuat kanvas untuk merender PDF.');
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    await page.render({ canvasContext: ctx, viewport: view, background: '#ffffff' }).promise;
+    return canvas;
+  }
+
+  async function convertPdfToDocx(file, options) {
+    var opts = options || {};
+    var mode = opts.mode || 'auto';
+    var lang = opts.lang || 'ind+eng';
+    var tidy = opts.tidy !== false;
+    var fileIndex = opts.fileIndex || 0;
+    var fileCount = Math.max(1, opts.fileCount || 1);
+
+    if (!window.pdfjsLib) throw new Error('Library PDF.js belum dimuat.');
+    if (!window.JSZip) throw new Error('Library JSZip belum dimuat.');
+
+    var buffer = await readFileAsArrayBuffer(file);
+    var pdf = await window.pdfjsLib.getDocument({ data: buffer }).promise;
+    var totalPages = Math.min(pdf.numPages, MAX_PDF_PAGES);
+    var allBlocks = [];
+    var embeddedImages = [];
+    var ocrPagesUsed = 0;
+    var textPagesUsed = 0;
+    var imagePagesUsed = 0;
+    var ocrWorker = null;
+    var firstLandscape = false;
+    var previewThumbnailUrl = '';
+
+    var ensureOcrWorker = async function () {
+      if (ocrWorker) return ocrWorker;
+      await loadLibrary('https://cdnjs.cloudflare.com/ajax/libs/tesseract.js/4.1.1/tesseract.min.js', 'Tesseract');
+      if (!window.Tesseract) throw new Error('Library Tesseract OCR belum dimuat.');
+      ocrWorker = await window.Tesseract.createWorker();
+      await ocrWorker.loadLanguage(lang || 'ind+eng');
+      await ocrWorker.initialize(lang || 'ind+eng');
+      if (typeof ocrWorker.setParameters === 'function') {
+        await ocrWorker.setParameters({ tessedit_pageseg_mode: '3', preserve_interword_spaces: '1', user_defined_dpi: '300' });
+      }
+      return ocrWorker;
+    };
+
+    try {
+      for (var p = 1; p <= totalPages; p++) {
+        var progressBase = 8 + ((fileIndex + (p - 1) / Math.max(1, totalPages)) / fileCount) * 84;
+        updateProgress(progressBase, 'Memproses halaman ' + p + '/' + totalPages + ' (' + file.name + ')');
+
+        var page = await pdf.getPage(p);
+        var baseView = page.getViewport({ scale: 1 });
+        if (p === 1 && baseView.width > baseView.height) firstLandscape = true;
+
+        if (p > 1) {
+          allBlocks.push({ type: 'pageBreak' });
+        }
+
+        if (mode === 'images') {
+          var imgCanvas = await renderPdfPageToCanvasForDocx(page, 5000000, 2.0);
+          if (p === 1) previewThumbnailUrl = imgCanvas.toDataURL('image/jpeg', 0.72);
+          var jpegBlob = await new Promise(function (resolve) { imgCanvas.toBlob(resolve, 'image/jpeg', 0.90); });
+          var jpegBytes = new Uint8Array(await jpegBlob.arrayBuffer());
+          var relId = 'rImg' + p;
+          var filenameImg = 'page_' + p + '.jpg';
+          embeddedImages.push({ filename: filenameImg, relationshipId: relId, contentType: 'image/jpeg', data: jpegBytes });
+
+          // Skala proporsional agar muat pas di dalam margin halaman Word (A4 printable ~6.5" x 9.6")
+          var maxEmuW = firstLandscape ? 9144000 : 5900000;
+          var maxEmuH = firstLandscape ? 5700000 : 8600000;
+          var aspect = imgCanvas.width / Math.max(1, imgCanvas.height);
+          var wEmu = maxEmuW;
+          var hEmu = Math.round(wEmu / aspect);
+          if (hEmu > maxEmuH) {
+            hEmu = maxEmuH;
+            wEmu = Math.round(hEmu * aspect);
+          }
+          allBlocks.push({ type: 'image', relationshipId: relId, widthEmu: wEmu, heightEmu: hEmu, docPrId: p, name: filenameImg });
+          imgCanvas.width = 0; imgCanvas.height = 0;
+          imagePagesUsed += 1;
+          page.cleanup();
+          continue;
+        }
+
+        var pageBlocks = [];
+        var extractedCharCount = 0;
+        var brokenGlyphCount = 0;
+        if (mode === 'auto') {
+          var textContent = await page.getTextContent({ includeMarkedContent: false });
+          var items = (textContent && Array.isArray(textContent.items)) ? textContent.items : [];
+          var styles = (textContent && textContent.styles) || {};
+          for (var it = 0; it < items.length; it++) {
+            var itemStr = String((items[it] && items[it].str) || '');
+            extractedCharCount += itemStr.replace(/\s+/g, '').length;
+            brokenGlyphCount += countBrokenPdfGlyphsEs5(itemStr);
+          }
+          if (extractedCharCount >= 25) {
+            pageBlocks = reconstructPdfPageBlocksEs5(items, styles, baseView.width, baseView.height, tidy);
+          }
+        }
+
+        var needsOcrFallback = mode === 'ocr' || (mode === 'auto' && (extractedCharCount < 25 || !pageBlocks.length || brokenGlyphCount >= 3));
+        if (needsOcrFallback) {
+          updateProgress(progressBase + 2, 'Menjalankan OCR halaman ' + p + '/' + totalPages + '…');
+          var rawCanvas = await renderPdfPageToCanvasForDocx(page, 6000000, 2.1);
+          var pre = preprocessCanvasForOcr(rawCanvas);
+          rawCanvas.width = 0; rawCanvas.height = 0;
+
+          var regions = [];
+          var splitX = detectVerticalColumnSplit(pre.gray, pre.width, pre.height);
+          if (splitX !== null && splitX > 80 && splitX < pre.width - 80) {
+            regions.push(createPaddedCanvasRegion(pre.canvas, 0, 0, Math.max(1, splitX - 6), pre.height, 28));
+            regions.push(createPaddedCanvasRegion(pre.canvas, splitX + 6, 0, Math.max(1, pre.width - (splitX + 6)), pre.height, 28));
+          } else {
+            regions.push(createPaddedCanvasRegion(pre.canvas, 0, 0, pre.width, pre.height, 28));
+          }
+          pre.canvas.width = 0; pre.canvas.height = 0;
+
+          var ocrText = '';
+          try {
+            var worker = await ensureOcrWorker();
+            var sectionTexts = [];
+            for (var rg = 0; rg < regions.length; rg++) {
+              var ocrRet = await worker.recognize(regions[rg]);
+              var linesData = (ocrRet && ocrRet.data && Array.isArray(ocrRet.data.lines) && ocrRet.data.lines.length)
+                ? ocrRet.data.lines
+                : ((ocrRet && ocrRet.data && ocrRet.data.text) || '');
+              var cleanedOcr = cleanOcrTextFromLinesOrString(linesData, { mergeParagraphs: tidy });
+              if (cleanedOcr) sectionTexts.push(cleanedOcr);
+              regions[rg].width = 0; regions[rg].height = 0;
+            }
+            ocrText = sectionTexts.join('\n\n').trim();
+          } catch (ocrErr) {
+            for (var cr = 0; cr < regions.length; cr++) { regions[cr].width = 0; regions[cr].height = 0; }
+            if (mode === 'ocr' || !pageBlocks.length) throw ocrErr;
+          }
+
+          if (ocrText && (mode === 'ocr' || brokenGlyphCount >= 3 || extractedCharCount < 25 || !pageBlocks.length)) {
+            pageBlocks = ocrTextToDocxBlocksEs5(ocrText);
+            ocrPagesUsed += 1;
+          } else if (pageBlocks.length) {
+            textPagesUsed += 1;
+          } else {
+            pageBlocks = [{ type: 'paragraph', runs: [{ text: '(Halaman ' + p + ' tidak memiliki teks yang terbaca)' }] }];
+            ocrPagesUsed += 1;
+          }
+        } else {
+          textPagesUsed += 1;
+        }
+
+        allBlocks = allBlocks.concat(pageBlocks);
+        page.cleanup();
+      }
+    } finally {
+      if (ocrWorker) {
+        try { await ocrWorker.terminate(); } catch (e) {}
+      }
+      try { await pdf.destroy(); } catch (e) {}
+    }
+
+    var baseName = file.name.replace(/\.pdf$/i, '') || 'dokumen';
+    var zip = new window.JSZip();
+    buildDocxPackageIntoZip(zip, {
+      title: baseName,
+      blocks: allBlocks,
+      images: embeddedImages,
+      landscape: mode === 'images' && firstLandscape
+    });
+
+    var docxBlob = await zip.generateAsync({
+      type: 'blob',
+      mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      compression: 'DEFLATE',
+      compressionOptions: { level: 6 }
+    });
+
+    var modeDesc = [];
+    if (textPagesUsed) modeDesc.push(textPagesUsed + ' hal teks');
+    if (ocrPagesUsed) modeDesc.push(ocrPagesUsed + ' hal OCR');
+    if (imagePagesUsed) modeDesc.push(imagePagesUsed + ' hal gambar HD');
+    var summaryMeta = totalPages + ' halaman' + (modeDesc.length ? (' · ' + modeDesc.join(' + ')) : '');
+    var previewText = mode === 'images' ? '' : docxBlocksToPreviewText(allBlocks);
+
+    return {
+      blob: docxBlob,
+      filename: baseName + '_studio.docx',
+      sourceName: file.name,
+      textContent: previewText,
+      previewThumbnailUrl: previewThumbnailUrl,
+      docxMeta: summaryMeta,
+      note: 'Siap dibuka di MS Word, WPS Office & Google Docs (' + summaryMeta + ')'
+    };
   }
 
   async function extractAudioFromVideo(file) {
