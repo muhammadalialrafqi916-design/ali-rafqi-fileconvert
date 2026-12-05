@@ -1502,8 +1502,39 @@
     return true;
   }
 
+  function applyCreateShareButtonState(button, hasLink) {
+    if (!button) return;
+    if (hasLink) {
+      button.disabled = true;
+      button.setAttribute('aria-disabled', 'true');
+      button.classList.add('is-link-ready');
+      button.textContent = 'Link & QR Dibuat';
+      button.title = 'Tautan & Kode QR sudah tersedia. Tekan Share untuk membuka QR, salin tautan, atau bagikan.';
+    } else {
+      button.disabled = false;
+      button.removeAttribute('aria-disabled');
+      button.classList.remove('is-link-ready');
+      button.textContent = 'Buat Link & QR';
+      button.title = 'Unggah ke cloud dan buat tautan bagikan serta Kode QR';
+    }
+  }
+
+  function syncResultShareButtons(result) {
+    if (!result || !el['result-list']) return;
+    var index = state.results.indexOf(result);
+    if (index === -1) return;
+    var btn = el['result-list'].querySelector('[data-create-share-link="' + index + '"]');
+    applyCreateShareButtonState(btn, Boolean(result.shareLinkData && result.shareLinkData.short_code));
+  }
+
   async function shareResultViaDevice(result) {
     if (!result || !result.blob) return;
+
+    // Jika link & QR sudah terbuat (baik dari "Buat Link & QR" maupun "Share"), langsung tampilkan QR, link, Salin, Unduh QR, & Bagikan
+    if (result.shareLinkData && result.shareLinkData.short_code) {
+      openExistingShareLink(result.shareLinkData);
+      return;
+    }
 
     var shareMime = inferShareMimeType(result.blob, result.filename);
     var safeFileName = makeSafeFilename(result.filename || 'file');
@@ -1548,7 +1579,7 @@
       }
     }
 
-    // 2. Jika tautan publik sudah dibuat untuk file ini, buka menu berbagi sistem langsung dengan URL unduhan
+    // 2. Jika tautan publik sudah ada tanpa data QR lokal, buka menu berbagi sistem langsung dengan URL unduhan
     if (result.shareUrl) {
       try {
         await navigator.share({
@@ -1563,7 +1594,7 @@
       }
     }
 
-    // 3. Otomatis buat tautan publik + tampilkan tombol "Bagikan (WA / IG / dll)" ketika file langsung dibatasi browser
+    // 3. Otomatis buat tautan publik + tampilkan QR, link, & tombol "Bagikan (WA / IG / dll)" ketika file langsung dibatasi browser
     var extLabel = (safeFileName.split('.').pop() || 'file').toUpperCase();
     if (await triggerCloudShareFallback(result, 'Perangkat/browser membatasi kirim file ' + extLabel + ' langsung. Menyiapkan tautan agar bisa dibagikan ke WA / IG…')) {
       return;
@@ -1597,6 +1628,10 @@
   function openShareDialogForResult(result) {
     if (!state.currentUser || !state.currentUser.id) { showToast('Masuk ke akun untuk membuat tautan bagikan.', 'error'); return; }
     if (!result || !result.blob) { showToast('File hasil tidak tersedia untuk dibagikan.', 'error'); return; }
+    if (result.shareLinkData && result.shareLinkData.short_code) {
+      openExistingShareLink(result.shareLinkData);
+      return;
+    }
     if (result.blob.size > MAX_SHARED_FILE_SIZE) { showToast('File untuk tautan bagikan maksimal 50 MB.', 'error'); return; }
     state.pendingShareResult = result;
     state.activeShareUrl = '';
@@ -1613,7 +1648,11 @@
     if (!link || !link.short_code) { showToast('Tautan tidak valid.', 'error'); return; }
     state.pendingShareResult = null;
     if (el['share-create-controls']) el['share-create-controls'].hidden = true;
-    setShareStatus('');
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      setShareStatus('Tautan & Kode QR aktif siap dibagikan ke WA / IG atau disalin.', 'success');
+    } else {
+      setShareStatus('Tautan & Kode QR aktif siap disalin atau diunduh.', 'success');
+    }
     if (el['history-dialog'] && el['history-dialog'].open) el['history-dialog'].close();
     if (el['share-link-dialog'] && !el['share-link-dialog'].open) el['share-link-dialog'].showModal();
     showShareLinkResult(link);
@@ -1634,6 +1673,8 @@
     if (shareDedupCache[dedupKey] && new Date(shareDedupCache[dedupKey].expires_at).getTime() > Date.now()) {
       var cachedLink = shareDedupCache[dedupKey];
       result.shareUrl = buildShareUrl(cachedLink.short_code);
+      result.shareLinkData = cachedLink;
+      syncResultShareButtons(result);
       if (el['share-create-controls']) el['share-create-controls'].hidden = true;
       showShareLinkResult(cachedLink);
       setShareStatus(
@@ -1672,6 +1713,8 @@
       var link = await createSharedLink(result, expiryHours);
       var createdShareUrl = buildShareUrl(link.short_code);
       result.shareUrl = createdShareUrl;
+      result.shareLinkData = link;
+      syncResultShareButtons(result);
       shareTimestamps.push(Date.now());
       shareDedupCache[dedupKey] = link;
       await saveToHistory(Object.assign({}, result, {
@@ -1894,6 +1937,18 @@
       var deletion = await supabaseClient.from('shared_links').delete().eq('id', link.id).eq('user_id', state.currentUser.id);
       if (deletion.error) throw deletion.error;
       state.sharedLinks = state.sharedLinks.filter(function (item) { return String(item.id) !== String(link.id); });
+      Object.keys(shareDedupCache).forEach(function (cacheKey) {
+        if (shareDedupCache[cacheKey] && String(shareDedupCache[cacheKey].short_code) === String(link.short_code)) {
+          delete shareDedupCache[cacheKey];
+        }
+      });
+      state.results.forEach(function (resItem) {
+        if (resItem && resItem.shareLinkData && String(resItem.shareLinkData.short_code) === String(link.short_code)) {
+          resItem.shareUrl = '';
+          resItem.shareLinkData = null;
+          syncResultShareButtons(resItem);
+        }
+      });
       renderSharedLinksHistory();
       showToast('Tautan dan file publik berhasil dihapus.', 'success');
     } catch (error) {
@@ -2952,6 +3007,8 @@
           result.textContent = val;
           result.editRevision = (result.editRevision || 0) + 1;
           result.shareUrl = '';
+          result.shareLinkData = null;
+          syncResultShareButtons(result);
           if (result.previewUrl) {
             try { URL.revokeObjectURL(result.previewUrl); } catch (e) {}
           }
@@ -3012,8 +3069,8 @@
       var createLink = document.createElement('button');
       createLink.className = 'download-one';
       createLink.type = 'button';
-      createLink.textContent = 'Buat Link & QR';
       createLink.dataset.createShareLink = String(index);
+      applyCreateShareButtonState(createLink, Boolean(result.shareLinkData && result.shareLinkData.short_code));
       actionsDiv.append(createLink);
 
       if (type.startsWith('image/') || isDocx || type.startsWith('audio/') || type.startsWith('video/') || type === 'application/pdf' || isPlainText) {
