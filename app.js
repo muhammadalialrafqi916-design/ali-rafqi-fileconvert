@@ -3,6 +3,7 @@
 
   var SUPABASE_URL = 'https://vdugagtqchydcjoqegsh.supabase.co';
   var SUPABASE_ANON_KEY = 'sb_publishable_b67btfPJYVb7Uc2oTonFIg_XQfwr7Hy';
+  // Site Key publik Cloudflare Turnstile (JANGAN pernah menaruh Secret Key di frontend/GitHub)
   var TURNSTILE_SITE_KEY = (typeof window !== 'undefined' && typeof window.ALIDEV_TURNSTILE_SITE_KEY === 'string')
     ? window.ALIDEV_TURNSTILE_SITE_KEY.trim()
     : '0x4AAAAAAGOvsUFvnpYVkFEd';
@@ -406,27 +407,43 @@
         if (shareBtn) {
           var index = Number(shareBtn.dataset.shareResult);
           var result = state.results[index];
-          if (!result) return;
+          if (!result || !result.blob) return;
           try {
-            var file = new File([result.blob], result.filename, { type: result.blob.type });
+            var shareMime = result.blob.type || (/\.docx$/i.test(result.filename || '')
+              ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+              : 'application/octet-stream');
+            var file = new File([result.blob], result.filename, { type: shareMime });
             if (navigator.canShare && navigator.canShare({ files: [file] })) {
               await navigator.share({
                 files: [file],
                 title: result.filename,
                 text: 'File dari AliDev File Studio'
               });
-            } else if (navigator.share) {
+            } else if (navigator.share && !navigator.canShare) {
+              await navigator.share({
+                files: [file],
+                title: result.filename,
+                text: 'File dari AliDev File Studio'
+              });
+            } else if (navigator.share && result.shareUrl) {
               await navigator.share({
                 title: result.filename,
                 text: 'File dari AliDev File Studio: ' + result.filename,
-                url: result.previewUrl
+                url: result.shareUrl
               });
+            } else if (navigator.share && result.textContent) {
+              await navigator.share({
+                title: result.filename,
+                text: String(result.textContent).slice(0, 3500)
+              });
+            } else if (navigator.share) {
+              showToast('Browser ini belum mendukung kirim file langsung. Klik "Buat Link & QR" untuk bagikan ke WA/IG.', 'error');
             } else {
-              showToast('Berbagi tidak didukung di browser ini.', 'error');
+              showToast('Menu berbagi perangkat tidak tersedia di browser ini. Gunakan "Unduh" atau "Buat Link & QR".', 'error');
             }
           } catch (err) {
-            if (err.name !== 'AbortError') {
-              showToast('Gagal membagikan file.', 'error');
+            if (err && err.name !== 'AbortError') {
+              showToast('Gagal membuka menu berbagi perangkat.', 'error');
             }
           }
           return;
@@ -2852,11 +2869,12 @@
       createLink.dataset.createShareLink = String(index);
       actionsDiv.append(createLink);
 
-      if (type.startsWith('image/')) {
+      if (type.startsWith('image/') || isDocx) {
         var shareBtn = document.createElement('button');
         shareBtn.className = 'download-one';
         shareBtn.type = 'button';
-        shareBtn.textContent = 'share';
+        shareBtn.textContent = isDocx ? 'Share' : 'share';
+        shareBtn.title = 'Bagikan lewat WhatsApp, Instagram, atau aplikasi lain di perangkat';
         shareBtn.dataset.shareResult = String(index);
         actionsDiv.append(shareBtn);
       }
