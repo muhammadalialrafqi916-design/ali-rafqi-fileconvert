@@ -3,7 +3,6 @@
 
   var SUPABASE_URL = 'https://vdugagtqchydcjoqegsh.supabase.co';
   var SUPABASE_ANON_KEY = 'sb_publishable_b67btfPJYVb7Uc2oTonFIg_XQfwr7Hy';
-  // Site Key publik Cloudflare Turnstile (JANGAN pernah menaruh Secret Key di frontend/GitHub)
   var TURNSTILE_SITE_KEY = (typeof window !== 'undefined' && typeof window.ALIDEV_TURNSTILE_SITE_KEY === 'string')
     ? window.ALIDEV_TURNSTILE_SITE_KEY.trim()
     : '0x4AAAAAAGOvsUFvnpYVkFEd';
@@ -43,6 +42,8 @@
     results: [],
     sharedLinks: [],
     pendingShareResult: null,
+    activeShareUrl: '',
+    activeShareFilename: '',
     signPdf: { pdfDocument: null, pdfFile: null, pageNumber: 1, pageCount: 0, renderToken: 0, strokes: [], signatureDataUrl: '', signatureWidth: 0, signatureHeight: 0, inkColor: '#111827', penWidth: 3, xRatio: 0.60, yRatio: 0.70, wRatio: 0.28, hRatio: 0.12, opacity: 1, includeDate: false },
     processing: false,
     lastFailures: [],
@@ -143,7 +144,7 @@
       'file-list', 'clear-files', 'active-tool-marker', 'workbench-title', 'workbench-description', 'conversion-options',
       'run-conversion', 'run-label', 'work-status', 'progress-wrap', 'progress-label', 'progress-value', 'progress-bar',
       'results-section', 'result-list', 'download-all', 'history-dialog', 'history-list', 'shared-links-history-list', 'clear-history', 'settings-dialog', 'global-toast',
-      'share-link-dialog', 'share-create-controls', 'share-expiry-select', 'create-share-link', 'share-link-result', 'share-file-name', 'share-expiry-display', 'share-link-input', 'share-qr-code', 'copy-share-link', 'download-qr-png', 'share-link-status',
+      'share-link-dialog', 'share-create-controls', 'share-expiry-select', 'create-share-link', 'share-link-result', 'share-file-name', 'share-expiry-display', 'share-link-input', 'share-qr-code', 'native-share-link', 'copy-share-link', 'download-qr-png', 'share-link-status',
       'gdrive-dialog', 'open-gdrive-modal', 'gdrive-link-input', 'fetch-gdrive-file',
       // Elemen UI Navigasi Tampilan & AI Sumarice
       'converter-workspace-view', 'ai-summarize-view', 'nav-converter-btn', 'nav-results-btn', 'nav-ai-summarize-btn',
@@ -341,6 +342,7 @@
     });
     if (el['history-dialog']) el['history-dialog'].addEventListener('click', handleHistoryDialogClick);
     if (el['create-share-link']) el['create-share-link'].addEventListener('click', createShareLinkForPendingResult);
+    if (el['native-share-link']) el['native-share-link'].addEventListener('click', nativeShareCurrentLink);
     if (el['copy-share-link']) el['copy-share-link'].addEventListener('click', copyCurrentShareLink);
     if (el['download-qr-png']) el['download-qr-png'].addEventListener('click', downloadCurrentQrPng);
     if (el['open-settings']) el['open-settings'].addEventListener('click', function () { el['settings-dialog'].showModal(); });
@@ -407,45 +409,7 @@
         if (shareBtn) {
           var index = Number(shareBtn.dataset.shareResult);
           var result = state.results[index];
-          if (!result || !result.blob) return;
-          try {
-            var shareMime = result.blob.type || (/\.docx$/i.test(result.filename || '')
-              ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
-              : 'application/octet-stream');
-            var file = new File([result.blob], result.filename, { type: shareMime });
-            if (navigator.canShare && navigator.canShare({ files: [file] })) {
-              await navigator.share({
-                files: [file],
-                title: result.filename,
-                text: 'File dari AliDev File Studio'
-              });
-            } else if (navigator.share && !navigator.canShare) {
-              await navigator.share({
-                files: [file],
-                title: result.filename,
-                text: 'File dari AliDev File Studio'
-              });
-            } else if (navigator.share && result.shareUrl) {
-              await navigator.share({
-                title: result.filename,
-                text: 'File dari AliDev File Studio: ' + result.filename,
-                url: result.shareUrl
-              });
-            } else if (navigator.share && result.textContent) {
-              await navigator.share({
-                title: result.filename,
-                text: String(result.textContent).slice(0, 3500)
-              });
-            } else if (navigator.share) {
-              showToast('Browser ini belum mendukung kirim file langsung. Klik "Buat Link & QR" untuk bagikan ke WA/IG.', 'error');
-            } else {
-              showToast('Menu berbagi perangkat tidak tersedia di browser ini. Gunakan "Unduh" atau "Buat Link & QR".', 'error');
-            }
-          } catch (err) {
-            if (err && err.name !== 'AbortError') {
-              showToast('Gagal membuka menu berbagi perangkat.', 'error');
-            }
-          }
+          await shareResultViaDevice(result);
           return;
         }
 
@@ -1504,11 +1468,140 @@
     else if (tone === 'success') el['share-link-status'].classList.add('is-success');
   }
 
+  function inferShareMimeType(blob, filename) {
+    var raw = String((blob && blob.type) || '').trim().toLowerCase().split(';')[0].trim();
+    if (raw === 'image/jpg') return 'image/jpeg';
+    if (raw && raw !== 'application/octet-stream') return raw;
+    var ext = String(filename || '').split('.').pop().toLowerCase();
+    var byExt = {
+      docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      pdf: 'application/pdf',
+      txt: 'text/plain',
+      jpg: 'image/jpeg',
+      jpeg: 'image/jpeg',
+      png: 'image/png',
+      webp: 'image/webp',
+      gif: 'image/gif',
+      wav: 'audio/wav',
+      mp3: 'audio/mpeg',
+      m4a: 'audio/mp4',
+      mp4: 'video/mp4',
+      webm: 'video/webm'
+    };
+    return byExt[ext] || 'application/octet-stream';
+  }
+
+  async function triggerCloudShareFallback(result, reasonText) {
+    if (!state.currentUser || !state.currentUser.id) return false;
+    if (!result || !result.blob || result.blob.size > MAX_SHARED_FILE_SIZE) return false;
+    openShareDialogForResult(result);
+    await createShareLinkForPendingResult({
+      fromDeviceShare: true,
+      introStatus: reasonText || 'Browser membatasi kirim file langsung. Menyiapkan tautan agar bisa dibagikan ke WA / IG…'
+    });
+    return true;
+  }
+
+  async function shareResultViaDevice(result) {
+    if (!result || !result.blob) return;
+
+    var shareMime = inferShareMimeType(result.blob, result.filename);
+    var safeFileName = makeSafeFilename(result.filename || 'file');
+    var displayName = result.filename || safeFileName;
+    var hasNativeShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
+
+    if (!hasNativeShare) {
+      if (await triggerCloudShareFallback(result, 'Menu berbagi perangkat tidak tersedia di browser ini. Menyiapkan tautan agar bisa dibagikan ke WA / IG…')) return;
+      showToast('Menu berbagi perangkat tidak tersedia di browser ini. Gunakan "Unduh" atau "Buat Link & QR".', 'error');
+      return;
+    }
+
+    var file = null;
+    try {
+      file = new File([result.blob], safeFileName, { type: shareMime });
+    } catch (fileErr) {
+      file = null;
+    }
+
+    var canCheckFiles = typeof navigator.canShare === 'function';
+    var canShareFile = false;
+    if (file && canCheckFiles) {
+      try {
+        canShareFile = Boolean(navigator.canShare({ files: [file] }));
+      } catch (canShareErr) {
+        canShareFile = false;
+      }
+    }
+
+    // 1. Kirim file langsung jika browser/perangkat mendukung format ini (gambar, audio, video, atau DOCX di perangkat yang mendukung)
+    if (file && (canShareFile || !canCheckFiles)) {
+      try {
+        await navigator.share({
+          files: [file],
+          title: displayName,
+          text: 'File dari AliDev File Studio: ' + displayName
+        });
+        return;
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+        // Jika browser menolak file saat runtime (umum pada .docx di Chrome Windows/Android), lanjut ke fallback URL cloud
+      }
+    }
+
+    // 2. Jika tautan publik sudah dibuat untuk file ini, buka menu berbagi sistem langsung dengan URL unduhan
+    if (result.shareUrl) {
+      try {
+        await navigator.share({
+          title: displayName,
+          text: 'Unduh file ' + displayName + ' dari AliDev File Studio:',
+          url: result.shareUrl
+        });
+        return;
+      } catch (urlErr) {
+        if (urlErr && urlErr.name === 'AbortError') return;
+        if (await triggerCloudShareFallback(result, 'Menyiapkan tautan agar bisa dibagikan ke WA / IG…')) return;
+      }
+    }
+
+    // 3. Otomatis buat tautan publik + tampilkan tombol "Bagikan (WA / IG / dll)" ketika file langsung dibatasi browser
+    var extLabel = (safeFileName.split('.').pop() || 'file').toUpperCase();
+    if (await triggerCloudShareFallback(result, 'Perangkat/browser membatasi kirim file ' + extLabel + ' langsung. Menyiapkan tautan agar bisa dibagikan ke WA / IG…')) {
+      return;
+    }
+
+    // 4. Fallback terakhir bila belum login & terdapat ringkasan teks aman
+    if (result.textContent && String(result.textContent).trim()) {
+      try {
+        var cleanPreviewText = String(result.textContent).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\uFFFD]/g, '').trim();
+        if (cleanPreviewText) {
+          await navigator.share({
+            title: displayName,
+            text: cleanPreviewText.slice(0, 1500)
+          });
+          return;
+        }
+      } catch (textErr) {
+        if (textErr && textErr.name === 'AbortError') return;
+      }
+    }
+
+    if (result.blob && result.blob.size > MAX_SHARED_FILE_SIZE) {
+      showToast('File di atas 50 MB dan browser membatasi kirim langsung. Gunakan tombol "Unduh".', 'error');
+    } else if (!state.currentUser || !state.currentUser.id) {
+      showToast('Browser tidak mendukung kirim file ' + extLabel + ' langsung. Masuk ke akun lalu klik "Buat Link & QR" untuk bagikan ke WA/IG.', 'error');
+    } else {
+      showToast('Browser tidak dapat membuka menu berbagi. Gunakan "Unduh" atau "Buat Link & QR".', 'error');
+    }
+  }
+
   function openShareDialogForResult(result) {
     if (!state.currentUser || !state.currentUser.id) { showToast('Masuk ke akun untuk membuat tautan bagikan.', 'error'); return; }
     if (!result || !result.blob) { showToast('File hasil tidak tersedia untuk dibagikan.', 'error'); return; }
     if (result.blob.size > MAX_SHARED_FILE_SIZE) { showToast('File untuk tautan bagikan maksimal 50 MB.', 'error'); return; }
     state.pendingShareResult = result;
+    state.activeShareUrl = '';
+    state.activeShareFilename = '';
+    if (el['native-share-link']) el['native-share-link'].hidden = true;
     if (el['share-create-controls']) el['share-create-controls'].hidden = false;
     if (el['share-link-result']) el['share-link-result'].hidden = true;
     if (el['share-expiry-select']) el['share-expiry-select'].value = '24';
@@ -1526,7 +1619,8 @@
     showShareLinkResult(link);
   }
 
-  async function createShareLinkForPendingResult() {
+  async function createShareLinkForPendingResult(options) {
+    var opts = (options && options.fromDeviceShare) ? options : null;
     var result = state.pendingShareResult;
     if (!result || !result.blob) { showToast('Pilih hasil file yang ingin dibagikan terlebih dahulu.', 'error'); return; }
     if (!state.currentUser || !state.currentUser.id) { showToast('Masuk ke akun untuk membuat tautan bagikan.', 'error'); return; }
@@ -1539,9 +1633,15 @@
     var dedupKey = state.currentUser.id + '|' + String(result.filename || 'file') + '|' + String(result.blob.size) + '|' + String(expiryHours) + '|' + String(result.editRevision || 0);
     if (shareDedupCache[dedupKey] && new Date(shareDedupCache[dedupKey].expires_at).getTime() > Date.now()) {
       var cachedLink = shareDedupCache[dedupKey];
+      result.shareUrl = buildShareUrl(cachedLink.short_code);
       if (el['share-create-controls']) el['share-create-controls'].hidden = true;
       showShareLinkResult(cachedLink);
-      setShareStatus('Menggunakan tautan aktif yang baru saja dibuat untuk file ini.', 'success');
+      setShareStatus(
+        opts
+          ? 'Tautan siap! Tekan tombol "Bagikan (WA / IG / dll)" di bawah ini untuk memilih aplikasi.'
+          : 'Menggunakan tautan aktif yang baru saja dibuat untuk file ini.',
+        'success'
+      );
       return;
     }
 
@@ -1566,15 +1666,17 @@
 
     var button = el['create-share-link'];
     if (button) { button.disabled = true; button.textContent = 'Membuat tautan…'; }
-    setShareStatus('Mengunggah file dan membuat tautan publik…');
+    setShareStatus((opts && opts.introStatus) || 'Mengunggah file dan membuat tautan publik…');
 
     try {
       var link = await createSharedLink(result, expiryHours);
+      var createdShareUrl = buildShareUrl(link.short_code);
+      result.shareUrl = createdShareUrl;
       shareTimestamps.push(Date.now());
       shareDedupCache[dedupKey] = link;
       await saveToHistory(Object.assign({}, result, {
         shareCode: link.short_code,
-        shareUrl: buildShareUrl(link.short_code),
+        shareUrl: createdShareUrl,
         shareFilePath: link.file_path,
         expiresAt: link.expires_at
       }));
@@ -1583,7 +1685,11 @@
       if (el['history-dialog'] && el['history-dialog'].open) renderSharedLinksHistory();
       if (el['share-create-controls']) el['share-create-controls'].hidden = true;
       showShareLinkResult(link);
-      setShareStatus('Tautan aktif berhasil dibuat.', 'success');
+      if (opts && typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+        setShareStatus('Tautan siap! Tekan tombol "Bagikan (WA / IG / dll)" di bawah ini untuk memilih aplikasi.', 'success');
+      } else {
+        setShareStatus('Tautan aktif berhasil dibuat.', 'success');
+      }
       showToast('Tautan dan Kode QR berhasil dibuat.', 'success');
     } catch (error) {
       var rawMsg = getErrorMessage(error);
@@ -1676,15 +1782,55 @@
 
   function showShareLinkResult(link) {
     var shareUrl = buildShareUrl(link.short_code);
-    if (el['share-file-name']) el['share-file-name'].textContent = link.filename || 'File dibagikan';
+    state.activeShareUrl = shareUrl;
+    state.activeShareFilename = link.filename || 'File dibagikan';
+    if (el['share-file-name']) el['share-file-name'].textContent = state.activeShareFilename;
     if (el['share-expiry-display']) el['share-expiry-display'].textContent = 'Aktif ' + formatRemainingTime(link.expires_at) + '.';
     if (el['share-link-input']) el['share-link-input'].value = shareUrl;
+    if (el['native-share-link']) {
+      el['native-share-link'].hidden = !(typeof navigator !== 'undefined' && typeof navigator.share === 'function');
+    }
     if (el['share-link-result']) el['share-link-result'].hidden = false;
     try {
       renderShareQr(shareUrl);
     } catch (error) {
       setShareStatus('Kode QR gagal dibuat: ' + getErrorMessage(error), 'error');
       showToast('Kode QR gagal dibuat: ' + getErrorMessage(error), 'error');
+    }
+  }
+
+  async function nativeShareCurrentLink() {
+    var shareUrl = state.activeShareUrl || (el['share-link-input'] && el['share-link-input'].value) || '';
+    var shareTitle = state.activeShareFilename || (el['share-file-name'] && el['share-file-name'].textContent) || 'File dari AliDev File Studio';
+    if (!shareUrl) {
+      showToast('Tautan bagikan belum tersedia.', 'error');
+      return;
+    }
+    if (typeof navigator === 'undefined' || typeof navigator.share !== 'function') {
+      try {
+        await copyTextToClipboard(shareUrl);
+        showToast('Menu berbagi tidak didukung di browser ini. Tautan sudah disalin otomatis!', 'success');
+      } catch (e) {
+        showToast('Menu berbagi tidak didukung. Silakan tekan Salin Tautan.', 'error');
+      }
+      return;
+    }
+    try {
+      await navigator.share({
+        title: shareTitle,
+        text: 'Unduh file ' + shareTitle + ' dari AliDev File Studio:',
+        url: shareUrl
+      });
+    } catch (err) {
+      if (err && err.name === 'AbortError') return;
+      try {
+        await copyTextToClipboard(shareUrl);
+        setShareStatus('Menu berbagi perangkat menolak membuka jendela sistem. Tautan sudah disalin — tempel langsung ke WA/IG.', 'success');
+        showToast('Tautan sudah disalin otomatis — tempel langsung di WhatsApp/IG.', 'success');
+      } catch (copyErr) {
+        setShareStatus('Browser membatasi menu berbagi. Tekan "Salin Tautan" lalu tempel di WhatsApp/IG.', 'error');
+        showToast('Tekan "Salin Tautan" lalu tempel di WhatsApp/IG.', 'error');
+      }
     }
   }
 
@@ -2805,6 +2951,7 @@
         var syncTextResult = function (val) {
           result.textContent = val;
           result.editRevision = (result.editRevision || 0) + 1;
+          result.shareUrl = '';
           if (result.previewUrl) {
             try { URL.revokeObjectURL(result.previewUrl); } catch (e) {}
           }
@@ -2869,11 +3016,11 @@
       createLink.dataset.createShareLink = String(index);
       actionsDiv.append(createLink);
 
-      if (type.startsWith('image/') || isDocx) {
+      if (type.startsWith('image/') || isDocx || type.startsWith('audio/') || type.startsWith('video/') || type === 'application/pdf' || isPlainText) {
         var shareBtn = document.createElement('button');
         shareBtn.className = 'download-one';
         shareBtn.type = 'button';
-        shareBtn.textContent = isDocx ? 'Share' : 'share';
+        shareBtn.textContent = type.startsWith('image/') ? 'share' : 'Share';
         shareBtn.title = 'Bagikan lewat WhatsApp, Instagram, atau aplikasi lain di perangkat';
         shareBtn.dataset.shareResult = String(index);
         actionsDiv.append(shareBtn);
