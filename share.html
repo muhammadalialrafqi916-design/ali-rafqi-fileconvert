@@ -152,6 +152,10 @@
           var docxNote = document.createElement('p');
           docxNote.textContent = 'Dokumen Microsoft Word (.docx) siap diunduh dan dibuka di Microsoft Word, WPS Office, atau Google Docs.';
           container.append(docxNote);
+        } else if (mime === 'application/zip' || mime === 'application/x-zip-compressed') {
+          var zipNote = document.createElement('p');
+          zipNote.textContent = 'Arsip ZIP (.zip) siap diunduh. File dapat diekstrak langsung di perangkat atau lewat alat "Buka & Ekstrak ZIP" di AliDev File Studio.';
+          container.append(zipNote);
         } else {
           var note = document.createElement('p'); note.textContent = 'Pratinjau tidak tersedia untuk jenis file ini. Gunakan tombol Unduh File untuk membukanya.'; container.append(note);
         }
@@ -201,6 +205,7 @@
         var mime = String(mimeType || '').toLowerCase();
         if (mime === 'application/pdf') return 'PDF';
         if (mime === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') return 'Word (.docx)';
+        if (mime === 'application/zip' || mime === 'application/x-zip-compressed') return 'Arsip ZIP (.zip)';
         if (mime.indexOf('image/') === 0) return 'Gambar';
         if (mime.indexOf('audio/') === 0) return 'Audio';
         if (mime.indexOf('video/') === 0) return 'Video';
