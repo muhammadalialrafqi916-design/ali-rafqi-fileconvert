@@ -3,6 +3,7 @@
 
   var SUPABASE_URL = 'https://vdugagtqchydcjoqegsh.supabase.co';
   var SUPABASE_ANON_KEY = 'sb_publishable_b67btfPJYVb7Uc2oTonFIg_XQfwr7Hy';
+  // Site Key publik Cloudflare Turnstile (JANGAN pernah menaruh Secret Key di frontend/GitHub)
   var TURNSTILE_SITE_KEY = (typeof window !== 'undefined' && typeof window.ALIDEV_TURNSTILE_SITE_KEY === 'string')
     ? window.ALIDEV_TURNSTILE_SITE_KEY.trim()
     : '0x4AAAAAAGOvsUFvnpYVkFEd';
@@ -157,13 +158,14 @@
       'run-conversion', 'run-label', 'work-status', 'progress-wrap', 'progress-label', 'progress-value', 'progress-bar',
       'results-section', 'result-list', 'download-all', 'history-dialog', 'history-list', 'shared-links-history-list', 'clear-history', 'settings-dialog', 'global-toast',
       'share-link-dialog', 'share-create-controls', 'share-expiry-select', 'create-share-link', 'share-link-result', 'share-file-name', 'share-expiry-display', 'share-link-input', 'share-qr-code', 'native-share-link', 'copy-share-link', 'download-qr-png', 'share-link-status',
-      'gdrive-dialog', 'open-gdrive-modal', 'gdrive-link-input', 'fetch-gdrive-file',
+      'gdrive-dialog', 'open-gdrive-modal', 'launch-gdrive-picker', 'gdrive-picker-status', 'gdrive-link-input', 'fetch-gdrive-file',
       // Elemen UI Navigasi Tampilan & AI Sumarice
       'converter-workspace-view', 'ai-summarize-view', 'nav-converter-btn', 'nav-results-btn', 'nav-ai-summarize-btn',
       'ai-drop-zone', 'ai-file-picker', 'ai-choose-files', 'ai-selected-files', 'ai-selected-file-count', 'ai-list',
       'ai-clear-files', 'ai-mode-select', 'ai-question-wrapper', 'ai-custom-question', 'run-ai-summarize', 'ai-run-label',
       'ai-work-status', 'ai-progress-wrap', 'ai-progress-label', 'ai-progress-value', 'ai-progress-bar',
-      'ai-results-section', 'copy-ai-output', 'ai-output-box'
+      'ai-results-section', 'copy-ai-output', 'ai-output-box',
+      'ai-maintenance-dialog', 'ai-maintenance-inline', 'ai-maint-back-btn'
     ].forEach(function (id) { el[id] = document.getElementById(id); });
   }
 
@@ -208,6 +210,7 @@
 
   async function initializeApplication() {
     initializeTurnstileIfConfigured();
+    preloadGoogleDrivePicker();
     try {
       await restoreSession();
     } catch (error) {
@@ -316,7 +319,12 @@
     if (el['open-gdrive-modal']) {
       el['open-gdrive-modal'].addEventListener('click', function (event) {
         event.stopPropagation();
-        el['gdrive-dialog'].showModal();
+        handleGoogleDriveButtonClick({ fromDialog: false });
+      });
+    }
+    if (el['launch-gdrive-picker']) {
+      el['launch-gdrive-picker'].addEventListener('click', function () {
+        handleGoogleDriveButtonClick({ fromDialog: true });
       });
     }
     if (el['fetch-gdrive-file']) {
@@ -449,13 +457,52 @@
     if (el['nav-converter-btn']) el['nav-converter-btn'].classList.toggle('is-active', !isAi);
     if (el['nav-results-btn']) el['nav-results-btn'].classList.remove('is-active');
     if (el['nav-ai-summarize-btn']) el['nav-ai-summarize-btn'].classList.toggle('is-active', isAi);
+
+    if (isAi && AI_SUMMARIZE_MAINTENANCE) {
+      syncAiMaintenanceState();
+      openAiMaintenanceDialog();
+    }
+  }
+
+  function openAiMaintenanceDialog() {
+    if (el['ai-maintenance-dialog'] && typeof el['ai-maintenance-dialog'].showModal === 'function') {
+      if (!el['ai-maintenance-dialog'].open) el['ai-maintenance-dialog'].showModal();
+    } else {
+      showToast('AI Sumarice lagi diperbaiki dulu ya.', 'warning');
+    }
+  }
+
+  function syncAiMaintenanceState() {
+    var active = Boolean(AI_SUMMARIZE_MAINTENANCE);
+    if (el['ai-summarize-view']) el['ai-summarize-view'].classList.toggle('is-maintenance', active);
+    if (el['ai-maintenance-inline']) el['ai-maintenance-inline'].hidden = !active;
+    if (el['ai-choose-files']) el['ai-choose-files'].disabled = active;
+    if (el['ai-file-picker']) el['ai-file-picker'].disabled = active;
+    if (el['ai-mode-select']) el['ai-mode-select'].disabled = active;
+    if (el['ai-custom-question']) el['ai-custom-question'].disabled = active;
+    if (active) {
+      if (el['run-ai-summarize']) el['run-ai-summarize'].disabled = true;
+      setAiStatus('Fitur ini lagi diperbaiki dulu ya.');
+    }
   }
 
   // Binding Event Khusus untuk Halaman AI Sumarice
   function bindAiSummarizeEvents() {
+    syncAiMaintenanceState();
+
+    if (el['ai-maint-back-btn']) {
+      el['ai-maint-back-btn'].addEventListener('click', function () {
+        if (el['ai-maintenance-dialog'] && el['ai-maintenance-dialog'].open) {
+          el['ai-maintenance-dialog'].close();
+        }
+        switchView('converter');
+      });
+    }
+
     if (el['ai-choose-files'] && el['ai-file-picker']) {
       el['ai-choose-files'].addEventListener('click', function (e) {
         e.stopPropagation();
+        if (AI_SUMMARIZE_MAINTENANCE) { openAiMaintenanceDialog(); return; }
         el['ai-file-picker'].click();
       });
     }
@@ -463,6 +510,7 @@
     if (el['ai-drop-zone'] && el['ai-file-picker']) {
       el['ai-drop-zone'].addEventListener('click', function (e) {
         if (e.target.closest('button')) return;
+        if (AI_SUMMARIZE_MAINTENANCE) { openAiMaintenanceDialog(); return; }
         el['ai-file-picker'].click();
       });
       el['ai-file-picker'].addEventListener('change', function () {
@@ -473,7 +521,7 @@
 
     if (el['ai-clear-files']) {
       el['ai-clear-files'].addEventListener('click', function () {
-        if (state.aiProcessing) return;
+        if (state.aiProcessing || AI_SUMMARIZE_MAINTENANCE) return;
         state.aiFiles = [];
         renderAiFiles();
         if (el['ai-results-section']) el['ai-results-section'].hidden = true;
@@ -507,6 +555,7 @@
   }
 
   function addAiFiles(newFiles) {
+    if (AI_SUMMARIZE_MAINTENANCE) { openAiMaintenanceDialog(); return; }
     if (state.aiProcessing) return;
     var added = 0;
     newFiles.forEach(function (file) {
@@ -566,6 +615,9 @@
     if (el['ai-progress-value']) el['ai-progress-value'].textContent = p + '%';
     if (label && el['ai-progress-label']) el['ai-progress-label'].textContent = label;
   }
+
+  // Ubah menjadi false jika jalur server Gemini AI Sumarice sudah selesai diperbaiki
+  var AI_SUMMARIZE_MAINTENANCE = true;
 
   // Endpoint backend proxy untuk Gemini AI (API key disimpan di server/Apps Script, bukan di app.js / GitHub)
   var AI_SUMMARIZE_ENDPOINT = (typeof window !== 'undefined' && window.ALIDEV_AI_ENDPOINT)
@@ -630,6 +682,7 @@
 
   // Logika Utama Pemrosesan AI Sumarice (Kirim file langsung ke Gemini AI via Backend Proxy)
   async function runAiSummarize() {
+    if (AI_SUMMARIZE_MAINTENANCE) { openAiMaintenanceDialog(); return; }
     if (state.aiProcessing || !state.aiFiles.length) return;
     if (!state.currentUser || !state.currentUser.id) {
       showToast('Masuk ke akun terlebih dahulu untuk menggunakan AI Sumarice.', 'error');
@@ -807,6 +860,397 @@
 
   // --- KODE KONVERSI & FITUR UTAMA LAINNYA DIBAWAH INI TETAP UTUH 100% TANPA DIKURANGI ---
 
+  var GDRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
+  var gdriveConfigState = {
+    loaded: false,
+    configured: false,
+    apiKey: '',
+    clientId: (typeof window !== 'undefined' && window.ALIDEV_GDRIVE_CONFIG && window.ALIDEV_GDRIVE_CONFIG.clientId)
+      ? String(window.ALIDEV_GDRIVE_CONFIG.clientId).trim()
+      : '',
+    projectNumber: (typeof window !== 'undefined' && window.ALIDEV_GDRIVE_CONFIG && window.ALIDEV_GDRIVE_CONFIG.projectNumber)
+      ? String(window.ALIDEV_GDRIVE_CONFIG.projectNumber).trim()
+      : ''
+  };
+  var gdriveConfigPromise = null;
+  var gdriveScriptsPromise = null;
+  var gdrivePickerReady = false;
+  var gdriveTokenClient = null;
+  // Simpan access token OAuth Google HANYA di memori RAM (jangan pernah di localStorage/sessionStorage)
+  var gdriveAccessToken = '';
+  var gdriveTokenExpiresAt = 0;
+  var gdrivePickerBusy = false;
+
+  function loadExternalScriptOnce(src) {
+    return new Promise(function (resolve, reject) {
+      var existing = document.querySelector('script[src="' + src + '"]');
+      if (existing) {
+        if (existing.dataset.loaded === '1') { resolve(); return; }
+        existing.addEventListener('load', function () { resolve(); }, { once: true });
+        existing.addEventListener('error', function () { reject(new Error('Gagal memuat skrip ' + src)); }, { once: true });
+        return;
+      }
+      var s = document.createElement('script');
+      s.src = src;
+      s.async = true;
+      s.defer = true;
+      s.onload = function () { s.dataset.loaded = '1'; resolve(); };
+      s.onerror = function () { reject(new Error('Gagal memuat skrip ' + src)); };
+      document.head.appendChild(s);
+    });
+  }
+
+  function fetchGoogleDriveConfig() {
+    if (gdriveConfigState.loaded && gdriveConfigState.configured) {
+      return Promise.resolve(gdriveConfigState);
+    }
+    if (gdriveConfigPromise) return gdriveConfigPromise;
+
+    gdriveConfigPromise = fetch('/api/gdrive-config', { cache: 'no-store' })
+      .then(function (res) {
+        if (!res.ok) throw new Error('Config endpoint unavailable');
+        return res.json();
+      })
+      .then(function (data) {
+        var apiKey = data && typeof data.apiKey === 'string' ? data.apiKey.trim() : '';
+        var clientId = (data && typeof data.clientId === 'string' && data.clientId.trim())
+          ? data.clientId.trim()
+          : gdriveConfigState.clientId;
+        var projectNumber = (data && typeof data.projectNumber === 'string' && data.projectNumber.trim())
+          ? data.projectNumber.trim()
+          : gdriveConfigState.projectNumber;
+
+        gdriveConfigState.apiKey = apiKey;
+        gdriveConfigState.clientId = clientId;
+        gdriveConfigState.projectNumber = projectNumber;
+        gdriveConfigState.configured = Boolean(apiKey && clientId && projectNumber);
+        gdriveConfigState.loaded = true;
+        return gdriveConfigState;
+      })
+      .catch(function () {
+        gdriveConfigState.loaded = true;
+        gdriveConfigState.configured = Boolean(
+          gdriveConfigState.apiKey && gdriveConfigState.clientId && gdriveConfigState.projectNumber
+        );
+        return gdriveConfigState;
+      })
+      .finally(function () {
+        gdriveConfigPromise = null;
+      });
+
+    return gdriveConfigPromise;
+  }
+
+  function ensureGooglePickerScriptsLoaded() {
+    if (
+      gdrivePickerReady &&
+      window.google && window.google.accounts && window.google.accounts.oauth2 &&
+      window.google.picker
+    ) {
+      return Promise.resolve();
+    }
+    if (gdriveScriptsPromise) return gdriveScriptsPromise;
+
+    gdriveScriptsPromise = Promise.all([
+      loadExternalScriptOnce('https://accounts.google.com/gsi/client'),
+      loadExternalScriptOnce('https://apis.google.com/js/api.js')
+    ]).then(function () {
+      return new Promise(function (resolve, reject) {
+        if (window.google && window.google.picker) {
+          gdrivePickerReady = true;
+          resolve();
+          return;
+        }
+        if (!window.gapi || typeof window.gapi.load !== 'function') {
+          reject(new Error('Google Picker API gagal diinisialisasi.'));
+          return;
+        }
+        window.gapi.load('picker', {
+          callback: function () {
+            gdrivePickerReady = true;
+            resolve();
+          },
+          onerror: function () {
+            reject(new Error('Gagal memuat modul Google Picker.'));
+          }
+        });
+      });
+    }).catch(function (err) {
+      gdriveScriptsPromise = null;
+      throw err;
+    });
+
+    return gdriveScriptsPromise;
+  }
+
+  function preloadGoogleDrivePicker() {
+    fetchGoogleDriveConfig().then(function (cfg) {
+      if (cfg && cfg.configured) {
+        ensureGooglePickerScriptsLoaded().catch(function () {});
+      }
+    });
+  }
+
+  function setGdriveDialogStatus(msg, isError) {
+    if (!el['gdrive-picker-status']) return;
+    el['gdrive-picker-status'].textContent = msg;
+    el['gdrive-picker-status'].classList.toggle('is-error', Boolean(isError));
+  }
+
+  function setGdriveTriggerBusy(busy, label) {
+    gdrivePickerBusy = Boolean(busy);
+    if (el['open-gdrive-modal']) {
+      el['open-gdrive-modal'].disabled = gdrivePickerBusy;
+      el['open-gdrive-modal'].textContent = busy && label ? label : 'Import Google Drive';
+    }
+    if (el['launch-gdrive-picker']) {
+      el['launch-gdrive-picker'].disabled = gdrivePickerBusy;
+      el['launch-gdrive-picker'].textContent = busy && label ? label : 'Buka Google Drive Saya →';
+    }
+  }
+
+  function sanitizeDriveFilename(rawName, fallbackExt) {
+    var cleaned = String(rawName || 'gdrive_file')
+      .trim()
+      .replace(/^(?:\.\.[/\\])+/, '')
+      .replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_')
+      .trim()
+      .replace(/^[._]+/, '');
+    var base = cleaned || 'gdrive_file';
+    if (fallbackExt && !/\.[a-z0-9]{1,8}$/i.test(base)) {
+      var cleanExt = String(fallbackExt).replace(/^\.+/, '').toLowerCase();
+      if (cleanExt) return base + '.' + cleanExt;
+    }
+    return base.slice(0, 180);
+  }
+
+  function resolveDriveDownloadSpec(fileId, name, mimeType, preferPdfExport) {
+    var safeId = encodeURIComponent(String(fileId || '').trim());
+    var normalizedMime = String(mimeType || '').trim().toLowerCase();
+    var exportMap = {
+      'application/vnd.google-apps.document': {
+        exportMime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        extension: 'docx'
+      },
+      'application/vnd.google-apps.spreadsheet': {
+        exportMime: 'application/pdf',
+        extension: 'pdf'
+      },
+      'application/vnd.google-apps.presentation': {
+        exportMime: 'application/pdf',
+        extension: 'pdf'
+      },
+      'application/vnd.google-apps.drawing': {
+        exportMime: 'image/png',
+        extension: 'png'
+      }
+    };
+    var exportSpec = exportMap[normalizedMime];
+    if (exportSpec) {
+      var usePdf = Boolean(preferPdfExport && normalizedMime === 'application/vnd.google-apps.document');
+      var targetMime = usePdf ? 'application/pdf' : exportSpec.exportMime;
+      var targetExt = usePdf ? 'pdf' : exportSpec.extension;
+      return {
+        url: 'https://www.googleapis.com/drive/v3/files/' + safeId + '/export?mimeType=' + encodeURIComponent(targetMime) + '&supportsAllDrives=true',
+        filename: sanitizeDriveFilename(name, targetExt),
+        mimeType: targetMime
+      };
+    }
+    return {
+      url: 'https://www.googleapis.com/drive/v3/files/' + safeId + '?alt=media&supportsAllDrives=true',
+      filename: sanitizeDriveFilename(name),
+      mimeType: normalizedMime || 'application/octet-stream'
+    };
+  }
+
+  function getGooglePickerOrigin() {
+    if (window.location.ancestorOrigins && window.location.ancestorOrigins.length > 0) {
+      var topOrigin = String(window.location.ancestorOrigins[window.location.ancestorOrigins.length - 1] || '').trim();
+      if (/^https?:\/\//i.test(topOrigin)) return topOrigin;
+    }
+    return window.location.origin;
+  }
+
+  async function downloadPickedDriveFiles(docs) {
+    if (!docs || !docs.length) return;
+    setGdriveTriggerBusy(true, 'Mengimpor file…');
+    var tool = tools[state.selectedTool];
+    var preferPdf = Boolean(tool && tool.extensions && tool.extensions.indexOf('pdf') !== -1);
+    var imported = [];
+    var failedCount = 0;
+
+    try {
+      for (var i = 0; i < docs.length; i++) {
+        var doc = docs[i];
+        if (!doc || !doc.id) continue;
+        var spec = resolveDriveDownloadSpec(doc.id, doc.name, doc.mimeType, preferPdf);
+        try {
+          var res = await fetch(spec.url, {
+            headers: { Authorization: 'Bearer ' + gdriveAccessToken }
+          });
+          if (res.status === 401) {
+            gdriveAccessToken = '';
+            gdriveTokenExpiresAt = 0;
+            showToast('Sesi login Google Drive berakhir. Klik Import Google Drive lagi untuk masuk ulang.', 'error');
+            return;
+          }
+          if (!res.ok) {
+            failedCount++;
+            continue;
+          }
+          var blob = await res.blob();
+          if (!blob || blob.size <= 0 || blob.size > MAX_FILE_SIZE) {
+            failedCount++;
+            continue;
+          }
+          var finalMime = (blob.type && blob.type !== 'application/octet-stream') ? blob.type : spec.mimeType;
+          imported.push(new File([blob], spec.filename, { type: finalMime || 'application/octet-stream' }));
+        } catch (err) {
+          failedCount++;
+        }
+      }
+
+      if (imported.length) {
+        addFiles(imported);
+        showToast('Berhasil mengimpor ' + imported.length + ' file dari Google Drive!', 'success');
+      }
+      if (failedCount > 0) {
+        showToast(failedCount + ' file Google Drive gagal diimpor atau melebihi batas 80 MB.', 'error');
+      }
+    } finally {
+      setGdriveTriggerBusy(false);
+    }
+  }
+
+  function handleGooglePickerCallback(data) {
+    if (!data || !window.google || !window.google.picker) return;
+    if (data.action === window.google.picker.Action.PICKED && Array.isArray(data.docs) && data.docs.length) {
+      downloadPickedDriveFiles(data.docs);
+    } else if (data.action === window.google.picker.Action.CANCEL) {
+      setGdriveTriggerBusy(false);
+    }
+  }
+
+  function buildAndShowGooglePicker() {
+    if (!window.google || !window.google.picker) {
+      showToast('Komponen Google Picker belum siap. Coba klik lagi sebentar lagi.', 'error');
+      return;
+    }
+    var tool = tools[state.selectedTool];
+    var view = new window.google.picker.DocsView(window.google.picker.ViewId.DOCS);
+    view.setIncludeFolders(true);
+
+    var builder = new window.google.picker.PickerBuilder()
+      .setAppId(gdriveConfigState.projectNumber)
+      .setDeveloperKey(gdriveConfigState.apiKey)
+      .setOAuthToken(gdriveAccessToken)
+      .setOrigin(getGooglePickerOrigin())
+      .setTitle('Pilih file dari Google Drive Anda')
+      .addView(view)
+      .setCallback(handleGooglePickerCallback);
+
+    if (window.google.picker.Feature && window.google.picker.Feature.SUPPORT_DRIVES) {
+      builder.enableFeature(window.google.picker.Feature.SUPPORT_DRIVES);
+    }
+    if (tool && tool.maxFiles > 1 && window.google.picker.Feature && window.google.picker.Feature.MULTISELECT_ENABLED) {
+      builder.enableFeature(window.google.picker.Feature.MULTISELECT_ENABLED);
+    }
+
+    if (el['gdrive-dialog'] && el['gdrive-dialog'].open) {
+      el['gdrive-dialog'].close();
+    }
+    var picker = builder.build();
+    picker.setVisible(true);
+  }
+
+  function startGoogleOAuthAndOpenPicker() {
+    if (!window.google || !window.google.accounts || !window.google.accounts.oauth2) {
+      setGdriveDialogStatus('Layanan login Google belum termuat. Periksa koneksi internet lalu coba klik tombol di bawah.', true);
+      if (el['gdrive-dialog'] && !el['gdrive-dialog'].open) el['gdrive-dialog'].showModal();
+      return;
+    }
+
+    if (gdriveAccessToken && Date.now() < gdriveTokenExpiresAt - 60000 && window.google.picker) {
+      buildAndShowGooglePicker();
+      return;
+    }
+
+    gdriveTokenClient = window.google.accounts.oauth2.initTokenClient({
+      client_id: gdriveConfigState.clientId,
+      scope: GDRIVE_SCOPE,
+      callback: function (tokenResponse) {
+        if (!tokenResponse || tokenResponse.error || !tokenResponse.access_token) {
+          setGdriveTriggerBusy(false);
+          var errMsg = (tokenResponse && tokenResponse.error === 'access_denied')
+            ? 'Izin akses Google Drive dibatalkan.'
+            : 'Gagal masuk ke akun Google Drive. Silakan coba lagi.';
+          showToast(errMsg, 'error');
+          return;
+        }
+        gdriveAccessToken = tokenResponse.access_token;
+        var expiresSec = Number(tokenResponse.expires_in) || 3500;
+        gdriveTokenExpiresAt = Date.now() + expiresSec * 1000;
+        ensureGooglePickerScriptsLoaded()
+          .then(buildAndShowGooglePicker)
+          .catch(function () {
+            showToast('Gagal membuka jendela Google Drive Picker.', 'error');
+          });
+      },
+      error_callback: function () {
+        setGdriveTriggerBusy(false);
+        setGdriveDialogStatus('Popup login Google diblokir browser. Klik tombol "Buka Google Drive Saya" di bawah ini.', true);
+        if (el['gdrive-dialog'] && !el['gdrive-dialog'].open) el['gdrive-dialog'].showModal();
+      }
+    });
+
+    gdriveTokenClient.requestAccessToken({ prompt: gdriveAccessToken ? '' : 'select_account' });
+  }
+
+  async function handleGoogleDriveButtonClick(options) {
+    if (state.processing || gdrivePickerBusy) return;
+
+    var configReadySynchronously =
+      gdriveConfigState.configured &&
+      window.google && window.google.accounts && window.google.accounts.oauth2 &&
+      window.google.picker;
+
+    if (configReadySynchronously) {
+      startGoogleOAuthAndOpenPicker();
+      return;
+    }
+
+    setGdriveTriggerBusy(true, 'Menyiapkan Drive…');
+    try {
+      var cfg = await fetchGoogleDriveConfig();
+      if (!cfg || !cfg.configured) {
+        setGdriveTriggerBusy(false);
+        setGdriveDialogStatus(
+          'Akses langsung Google Drive belum aktif di server ini. Sementara Anda masih bisa mengambil file lewat link publik Google Drive di bawah.',
+          false
+        );
+        if (el['gdrive-dialog'] && !el['gdrive-dialog'].open) el['gdrive-dialog'].showModal();
+        return;
+      }
+
+      await ensureGooglePickerScriptsLoaded();
+      setGdriveTriggerBusy(false);
+
+      if (options && options.fromDialog) {
+        startGoogleOAuthAndOpenPicker();
+      } else if (gdriveAccessToken && Date.now() < gdriveTokenExpiresAt - 60000) {
+        buildAndShowGooglePicker();
+      } else {
+        // Panggil dari dialog bila baru pertama kali dimuat secara async agar tidak terblokir popup blocker
+        setGdriveDialogStatus('Google Drive siap dibuka. Klik tombol di bawah untuk memilih akun Google dan file Anda.', false);
+        if (el['gdrive-dialog'] && !el['gdrive-dialog'].open) el['gdrive-dialog'].showModal();
+      }
+    } catch (err) {
+      setGdriveTriggerBusy(false);
+      setGdriveDialogStatus('Gagal memuat Google Drive Picker. Pastikan koneksi internet aktif atau gunakan link publik di bawah.', true);
+      if (el['gdrive-dialog'] && !el['gdrive-dialog'].open) el['gdrive-dialog'].showModal();
+    }
+  }
+
   function extractGoogleDriveFileId(urlOrId) {
     var trimmed = String(urlOrId || '').trim();
     if (!trimmed) return null;
@@ -823,7 +1267,7 @@
   }
 
   async function handleGoogleDriveImport() {
-    var inputVal = el['gdrive-link-input'].value;
+    var inputVal = el['gdrive-link-input'] ? el['gdrive-link-input'].value : '';
     var fileId = extractGoogleDriveFileId(inputVal);
     if (!fileId) {
       showToast('Link atau ID Google Drive tidak valid.', 'error');
@@ -860,8 +1304,8 @@
 
     if (!success || !response) {
       el['fetch-gdrive-file'].disabled = false;
-      el['fetch-gdrive-file'].textContent = 'Ambil File';
-      showToast('Gagal mengambil file langsung dari Google Drive. Pastikan berupa gambar publik, atau unduh manual lalu pilih dari perangkat.', 'error');
+      el['fetch-gdrive-file'].textContent = 'Ambil dari Link';
+      showToast('Gagal mengambil file dari link publik. Gunakan tombol "Buka Google Drive Saya" di atas untuk memilih file langsung.', 'error');
       return;
     }
 
@@ -881,14 +1325,14 @@
 
       var file = new File([blob], filename, { type: blob.type || 'image/jpeg' });
       addFiles([file]);
-      el['gdrive-dialog'].close();
-      el['gdrive-link-input'].value = '';
+      if (el['gdrive-dialog']) el['gdrive-dialog'].close();
+      if (el['gdrive-link-input']) el['gdrive-link-input'].value = '';
       showToast('Berhasil mengimpor file dari Google Drive!', 'success');
     } catch (error) {
       showToast('Gagal memproses file Google Drive.', 'error');
     } finally {
       el['fetch-gdrive-file'].disabled = false;
-      el['fetch-gdrive-file'].textContent = 'Ambil File';
+      el['fetch-gdrive-file'].textContent = 'Ambil dari Link';
     }
   }
 
@@ -1280,6 +1724,9 @@
     state.currentUser = null;
     state.sharedLinks = [];
     state.pendingShareResult = null;
+    gdriveAccessToken = '';
+    gdriveTokenExpiresAt = 0;
+    gdriveTokenClient = null;
     clearFiles(); clearResults(); 
     if (el['studio-shell']) el['studio-shell'].hidden = true;
     if (el['auth-screen']) el['auth-screen'].hidden = false;
