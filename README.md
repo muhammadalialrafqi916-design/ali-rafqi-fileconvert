@@ -9,7 +9,7 @@
 ## 📸 Tampilan Antarmuka (Preview)
 
 <p align="center">
-  <img src="Screenshot (50).png" alt="AliDev File Studio Interface" width="100%">
+  <img src="Screenshot_20261207_094959_Samsung Browser.jpg" alt="AliDev File Studio Interface" width="100%">
 </p>
 
 ---
