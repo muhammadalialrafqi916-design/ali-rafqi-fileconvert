@@ -26,7 +26,8 @@ AliDev File Studio menyediakan berbagai alat praktis dalam satu tempat:
 *   🎵 **Video ke MP3:** Ekstrak audio dari file video dengan cepat.
 *   ✂️ **Pangkas Area Video:** Potong bagian area atau sesuaikan resolusi video sesuai kebutuhan.
 *   ✏️🔖 **Tambahkan Tanda Air Ke Pdf:** tambahkan tanda air ke pdf anda sebagai tanda kepemilikan pdf anda. anda bisa menambahkan teks atau gambar sesuai kemauan anda.
-
+*  <world> **ubah PDF --> ke world:** buat dokumen world dari PDF lalu ubah ke world dalam hitungan detik...</world>
+* 🔄 **data anda bisa di simpan di cloud kami mulai dari pdf,gambar,video,audio,word, dll**
 ---
 
 ## 💡 Keunggulan
