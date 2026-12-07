@@ -45,6 +45,8 @@
     activeShareUrl: '',
     activeShareFilename: '',
     signPdf: { pdfDocument: null, pdfFile: null, pageNumber: 1, pageCount: 0, renderToken: 0, strokes: [], signatureDataUrl: '', signatureWidth: 0, signatureHeight: 0, inkColor: '#111827', penWidth: 3, xRatio: 0.60, yRatio: 0.70, wRatio: 0.28, hRatio: 0.12, opacity: 1, includeDate: false },
+    zipExtract: { archiveName: '', zipInstance: null, entries: [], currentDir: '', hideMacOs: true, folderName: '', keepSubfolders: true, skippedUnsafe: 0, totalUncompressed: 0, parseToken: 0 },
+    resultZipFolderFilter: '',
     processing: false,
     lastFailures: [],
     // State khusus AI Sumarice
@@ -117,6 +119,16 @@
       marker: 'SCAN TEKS', title: 'Scan Teks dari Gambar', description: 'Ambil dan ekstrak tulisan dari foto atau tangkapan layar secara lokal di perangkat.',
       dropTitle: 'Tarik gambar teks ke sini', requirements: 'atau pilih dari perangkat · JPG, PNG, WebP · maksimal 5 file',
       accept: 'image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp', extensions: ['jpg', 'jpeg', 'png', 'webp'], maxFiles: 5, runLabel: 'Scan & Ambil Teks'
+    },
+    'create-zip': {
+      marker: 'BUAT ZIP', title: 'Buat File ZIP (Semua Tipe File)', description: 'Satukan APK, foto kualitas tinggi, audio/musik, video, PDF, atau dokumen apa pun menjadi satu arsip ZIP.',
+      dropTitle: 'Tarik file apa saja ke sini', requirements: 'atau pilih dari perangkat · Semua jenis file (APK, gambar, musik, video, dokumen, dll.) · maks. 30 file',
+      accept: '*', extensions: ['*'], maxFiles: 30, runLabel: 'Buat File ZIP'
+    },
+    'extract-zip': {
+      marker: 'EKSTRAK ZIP', title: 'Buka & Ekstrak File ZIP', description: 'Lihat semua file di dalam arsip ZIP, lalu unduh satu per satu atau unduh semua file sekaligus.',
+      dropTitle: 'Tarik file ZIP ke sini', requirements: 'atau pilih dari perangkat · Format ZIP · maksimal 1 file arsip',
+      accept: '.zip,application/zip,application/x-zip-compressed', extensions: ['zip'], maxFiles: 1, runLabel: 'Unduh Semua File'
     }
   };
 
@@ -317,6 +329,7 @@
         if (!removeButton || state.processing) return;
         state.files.splice(Number(removeButton.dataset.removeFile), 1);
         if (state.selectedTool === 'sign-pdf') clearSignPdfPreview();
+        if (state.selectedTool === 'extract-zip') clearZipExtractState();
         renderFiles();
         setStatus(state.files.length ? 'File diperbarui. Siap diproses.' : 'Pilih file untuk memulai.');
       });
@@ -1471,29 +1484,16 @@
   function inferShareMimeType(blob, filename) {
     var raw = String((blob && blob.type) || '').trim().toLowerCase().split(';')[0].trim();
     if (raw === 'image/jpg') return 'image/jpeg';
+    if (raw === 'application/x-zip-compressed') return 'application/zip';
     if (raw && raw !== 'application/octet-stream') return raw;
-    var ext = String(filename || '').split('.').pop().toLowerCase();
-    var byExt = {
-      docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-      pdf: 'application/pdf',
-      txt: 'text/plain',
-      jpg: 'image/jpeg',
-      jpeg: 'image/jpeg',
-      png: 'image/png',
-      webp: 'image/webp',
-      gif: 'image/gif',
-      wav: 'audio/wav',
-      mp3: 'audio/mpeg',
-      m4a: 'audio/mp4',
-      mp4: 'video/mp4',
-      webm: 'video/webm'
-    };
-    return byExt[ext] || 'application/octet-stream';
+    return inferMimeTypeFromFilenameEs5(filename, raw);
   }
 
   async function triggerCloudShareFallback(result, reasonText) {
     if (!state.currentUser || !state.currentUser.id) return false;
     if (!result || !result.blob || result.blob.size > MAX_SHARED_FILE_SIZE) return false;
+    var resolvedMime = inferShareMimeType(result.blob, result.filename);
+    if (ALLOWED_SHARE_MIME_TYPES.indexOf(resolvedMime) === -1) return false;
     openShareDialogForResult(result);
     await createShareLinkForPendingResult({
       fromDeviceShare: true,
@@ -1758,22 +1758,25 @@
     'audio/mp4',
     'video/mp4',
     'video/webm',
-    'text/plain'
+    'text/plain',
+    'application/zip'
   ];
 
   function sanitizeShareMimeType(mimeType, filename) {
     var raw = String(mimeType || '').trim().toLowerCase().split(';')[0].trim();
     if (raw === 'image/jpg') raw = 'image/jpeg';
+    if (raw === 'application/x-zip-compressed') raw = 'application/zip';
     if (ALLOWED_SHARE_MIME_TYPES.indexOf(raw) !== -1) {
       return raw;
     }
+    var ext = String(filename || '').split('.').pop().toLowerCase();
+    if ((!raw || raw === 'application/octet-stream') && ext === 'zip') return 'application/zip';
+    if ((!raw || raw === 'application/octet-stream') && ext === 'txt') return 'text/plain';
+    if ((!raw || raw === 'application/octet-stream') && ext === 'docx') return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
     if (/html|svg|javascript|ecmascript|xml|x-msdownload|x-sh|php|octet-stream/i.test(raw)) {
       throw new Error('Jenis file ini tidak diizinkan untuk diunggah ke cloud.');
     }
-    var ext = String(filename || '').split('.').pop().toLowerCase();
-    if (!raw && ext === 'txt') return 'text/plain';
-    if (!raw && ext === 'docx') return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
-    throw new Error('Hanya file PDF, Word (.docx), JPG, PNG, WebP, GIF, WAV, MP4, WebM, atau TXT yang diizinkan untuk dibagikan.');
+    throw new Error('Hanya file PDF, Word (.docx), ZIP (.zip), JPG, PNG, WebP, GIF, WAV, MP4, WebM, atau TXT yang diizinkan untuk dibagikan.');
   }
 
   async function createSharedLink(result, expiryHours) {
@@ -2026,6 +2029,7 @@
     if (!tools[toolName]) toolName = 'images';
     var previousTool = state.selectedTool;
     if (previousTool === 'sign-pdf' && toolName !== 'sign-pdf') clearSignPdfPreview();
+    if (previousTool === 'extract-zip' && toolName !== 'extract-zip') clearZipExtractState();
     state.selectedTool = toolName;
     var tool = tools[toolName];
 
@@ -2040,7 +2044,13 @@
     if (el['workbench-description']) el['workbench-description'].textContent = tool.description; 
     if (el['drop-title']) el['drop-title'].textContent = tool.dropTitle;
     if (el['file-requirements']) el['file-requirements'].textContent = tool.requirements; 
-    if (el['file-picker']) el['file-picker'].accept = tool.accept;
+    if (el['file-picker']) {
+      if (tool.accept === '*') {
+        el['file-picker'].removeAttribute('accept');
+      } else {
+        el['file-picker'].accept = tool.accept;
+      }
+    }
     if (el['run-label']) el['run-label'].textContent = tool.runLabel;
 
     if (el['conversion-options']) {
@@ -2407,11 +2417,64 @@
 
         ocrGroup.append(lblLang, lblLayout, lblMerge, lblNoteOcr);
         el['conversion-options'].appendChild(ocrGroup);
+      } else if (toolName === 'create-zip') {
+        var zipGroup = document.createElement('div');
+        zipGroup.className = 'option-group';
+        zipGroup.style.cssText = 'display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; width: 100%;';
+
+        var lblZipName = document.createElement('label');
+        lblZipName.className = 'field compact';
+        lblZipName.innerHTML = '<span>Nama File ZIP</span>';
+        var inpZipName = document.createElement('input');
+        inpZipName.type = 'text';
+        inpZipName.id = 'zip-output-name';
+        inpZipName.maxLength = 100;
+        inpZipName.placeholder = 'Contoh: arsip_studio (otomatis .zip)';
+        lblZipName.appendChild(inpZipName);
+
+        var lblZipFolder = document.createElement('label');
+        lblZipFolder.className = 'field compact';
+        lblZipFolder.innerHTML = '<span>Folder di Dalam ZIP (Opsional)</span>';
+        var inpZipFolder = document.createElement('input');
+        inpZipFolder.type = 'text';
+        inpZipFolder.id = 'zip-inner-folder';
+        inpZipFolder.maxLength = 80;
+        inpZipFolder.placeholder = 'Kosongkan atau isi nama folder';
+        lblZipFolder.appendChild(inpZipFolder);
+
+        var lblZipLevel = document.createElement('label');
+        lblZipLevel.className = 'field compact';
+        lblZipLevel.innerHTML = '<span>Mode Kompresi</span>';
+        var selZipLevel = document.createElement('select');
+        selZipLevel.id = 'zip-compression-level';
+        selZipLevel.innerHTML =
+          '<option value="balanced" selected>Standar — Seimbang untuk Semua File</option>' +
+          '<option value="fast">Cepat — Kualitas Penuh Tanpa Kompresi (APK, Foto HD, Musik, Video)</option>' +
+          '<option value="max">Maksimal — Ukuran Paling Kecil (Dokumen &amp; Teks)</option>';
+        lblZipLevel.appendChild(selZipLevel);
+
+        var lblZipNote = document.createElement('div');
+        lblZipNote.className = 'option-group note-options';
+        lblZipNote.style.gridColumn = '1 / -1';
+        lblZipNote.innerHTML = '<span>ℹ</span><p>Mendukung semua jenis file (<strong>APK</strong>, foto resolusi tinggi, musik/audio, video, PDF, Word, kode) dengan kualitas asli terjaga. Setelah jadi ZIP, file bisa diunduh, dibuatkan Link &amp; QR, atau dibuka lagi lewat <strong>Buka &amp; Ekstrak ZIP</strong>.</p>';
+
+        zipGroup.append(lblZipName, lblZipFolder, lblZipLevel, lblZipNote);
+        el['conversion-options'].appendChild(zipGroup);
+      } else if (toolName === 'extract-zip') {
+        var extractRoot = document.createElement('div');
+        extractRoot.id = 'zip-explorer-root';
+        extractRoot.className = 'zip-explorer';
+        el['conversion-options'].appendChild(extractRoot);
+        renderZipExplorer();
       }
     }
 
     if (!skipClear) { clearFiles(); clearResults(); setStatus('Menunggu file...'); } 
-    else { validateFilesAgainstTool(); if (toolName === 'sign-pdf' && state.files.length) loadSignPdfPreview(); }
+    else {
+      validateFilesAgainstTool();
+      if (toolName === 'sign-pdf' && state.files.length) loadSignPdfPreview();
+      if (toolName === 'extract-zip' && state.files.length) loadZipArchivePreview();
+    }
   }
 
   function createSignPdfOptions() {
@@ -2856,13 +2919,18 @@
   function addFiles(newFiles) {
     if (state.processing) return;
     var tool = tools[state.selectedTool];
+    var allowAnyExtension = tool.extensions.indexOf('*') !== -1;
     var totalSize = state.files.reduce(function (sum, f) { return sum + f.size; }, 0);
     var addedCount = 0;
 
     newFiles.forEach(function (file) {
       if (state.files.length >= tool.maxFiles) { setStatus('Maksimal ' + tool.maxFiles + ' file.', true); return; }
-      var ext = file.name.split('.').pop().toLowerCase();
-      if (tool.extensions.indexOf(ext) === -1) { setStatus('Format ' + ext.toUpperCase() + ' tidak didukung.', true); return; }
+      var dotPos = file.name.lastIndexOf('.');
+      var ext = dotPos !== -1 ? file.name.slice(dotPos + 1).toLowerCase() : '';
+      if (!allowAnyExtension && tool.extensions.indexOf(ext) === -1) {
+        setStatus('Format ' + (ext ? ext.toUpperCase() : 'file') + ' tidak didukung.', true);
+        return;
+      }
       if (file.size > MAX_FILE_SIZE) { setStatus(file.name + ' melebihi batas 80MB.', true); return; }
       if (totalSize + file.size > MAX_TOTAL_SIZE) { setStatus('Total ukuran melampaui 200MB.', true); return; }
       if (state.files.some(function (f) { return f.name === file.name && f.size === file.size; })) return;
@@ -2873,12 +2941,20 @@
     if (addedCount > 0) {
       renderFiles(); setStatus(state.files.length + ' file siap diproses.');
       if (state.selectedTool === 'sign-pdf') loadSignPdfPreview();
+      if (state.selectedTool === 'extract-zip') loadZipArchivePreview();
     }
   }
 
   function validateFilesAgainstTool() {
     var tool = tools[state.selectedTool];
-    var validFiles = state.files.filter(function (file) { return tool.extensions.indexOf(file.name.split('.').pop().toLowerCase()) !== -1; });
+    var allowAnyExtension = tool.extensions.indexOf('*') !== -1;
+    var validFiles = allowAnyExtension
+      ? state.files.slice()
+      : state.files.filter(function (file) {
+          var dotPos = file.name.lastIndexOf('.');
+          var ext = dotPos !== -1 ? file.name.slice(dotPos + 1).toLowerCase() : '';
+          return tool.extensions.indexOf(ext) !== -1;
+        });
     if (validFiles.length !== state.files.length) { state.files = validFiles; setStatus('Beberapa file dihapus.', true); }
     if (state.files.length > tool.maxFiles) { state.files = state.files.slice(0, tool.maxFiles); setStatus('Jumlah file dipangkas.', true); }
     renderFiles();
@@ -2886,32 +2962,88 @@
       if (state.files.length) loadSignPdfPreview();
       else clearSignPdfPreview();
     }
+    if (state.selectedTool === 'extract-zip') {
+      if (state.files.length) loadZipArchivePreview();
+      else clearZipExtractState();
+    }
   }
 
   function renderFiles() {
     if (!el['selected-files'] || !el['run-conversion'] || !el['selected-file-count'] || !el['file-list']) return;
     el['selected-files'].hidden = !state.files.length;
     el['run-conversion'].disabled = !state.files.length;
-    el['selected-file-count'].textContent = state.files.length + ' File Dipilih';
+    var totalBytes = state.files.reduce(function (sum, f) { return sum + (f.size || 0); }, 0);
+    el['selected-file-count'].textContent = state.selectedTool === 'create-zip'
+      ? (state.files.length + ' File Dipilih · ' + formatBytes(totalBytes))
+      : (state.files.length + ' File Dipilih');
+
+    var isZipGrid = state.selectedTool === 'create-zip';
+    el['file-list'].classList.toggle('is-zip-grid', isZipGrid);
     el['file-list'].replaceChildren();
 
     state.files.forEach(function (file, index) {
       var li = document.createElement('li');
-      var nameSpan = document.createElement('span'); nameSpan.className = 'file-name'; nameSpan.textContent = file.name;
-      var sizeSpan = document.createElement('span'); sizeSpan.className = 'file-size'; sizeSpan.textContent = formatBytes(file.size);
-      var removeBtn = document.createElement('button'); removeBtn.className = 'remove-file'; removeBtn.dataset.removeFile = String(index);
-      removeBtn.innerHTML = '&times;';
-      li.append(nameSpan, sizeSpan, removeBtn); el['file-list'].append(li);
+      if (isZipGrid) {
+        li.className = 'zip-grid-card';
+        var badgeMeta = getZipExtBadgeMeta(file.name);
+
+        var topRow = document.createElement('div');
+        topRow.className = 'zip-card-top';
+        var titleSpan = document.createElement('span');
+        titleSpan.className = 'zip-card-title';
+        titleSpan.title = file.name;
+        titleSpan.textContent = file.name;
+        var removeBtn = document.createElement('button');
+        removeBtn.className = 'remove-file';
+        removeBtn.type = 'button';
+        removeBtn.dataset.removeFile = String(index);
+        removeBtn.setAttribute('aria-label', 'Hapus ' + file.name);
+        removeBtn.innerHTML = '&times;';
+        topRow.append(titleSpan, removeBtn);
+
+        var badgeWrap = document.createElement('div');
+        badgeWrap.className = 'zip-card-badge-wrap';
+        var badge = document.createElement('span');
+        badge.className = 'zip-ext-badge ' + badgeMeta.toneClass;
+        badge.textContent = badgeMeta.label;
+        badgeWrap.append(badge);
+
+        var metaRow = document.createElement('div');
+        metaRow.className = 'zip-card-meta';
+        var sizeTag = document.createElement('span');
+        sizeTag.textContent = formatBytes(file.size);
+        var extTag = document.createElement('span');
+        extTag.textContent = badgeMeta.label;
+        metaRow.append(sizeTag, extTag);
+
+        li.append(topRow, badgeWrap, metaRow);
+      } else {
+        var nameSpan = document.createElement('span'); nameSpan.className = 'file-name'; nameSpan.textContent = file.name;
+        var sizeSpan = document.createElement('span'); sizeSpan.className = 'file-size'; sizeSpan.textContent = formatBytes(file.size);
+        var removeBtnStd = document.createElement('button'); removeBtnStd.className = 'remove-file'; removeBtnStd.type = 'button'; removeBtnStd.dataset.removeFile = String(index);
+        removeBtnStd.innerHTML = '&times;';
+        li.append(nameSpan, sizeSpan, removeBtnStd);
+      }
+      el['file-list'].append(li);
     });
   }
 
-  function clearFiles() { state.files = []; if (state.selectedTool === 'sign-pdf') clearSignPdfPreview(); renderFiles(); }
+  function clearFiles() {
+    state.files = [];
+    if (state.selectedTool === 'sign-pdf') clearSignPdfPreview();
+    if (state.selectedTool === 'extract-zip') clearZipExtractState();
+    renderFiles();
+  }
 
   function clearResults() {
     if (state.results && state.results.length) {
-      state.results.forEach(function(r) { if (r.previewUrl) { URL.revokeObjectURL(r.previewUrl); } });
+      state.results.forEach(function(r) {
+        if (r.previewUrl) { URL.revokeObjectURL(r.previewUrl); }
+        if (r.previewThumbnailUrl && r.previewThumbnailUrl.indexOf('blob:') === 0) { URL.revokeObjectURL(r.previewThumbnailUrl); }
+      });
     }
     state.results = [];
+    state.resultZipFolderFilter = '';
     if (el['results-section']) el['results-section'].hidden = true;
   }
 
@@ -2926,19 +3058,24 @@
 
       var previewBox = document.createElement('div');
       previewBox.style.cssText = 'width: 100%; background: var(--paper-alt); border-radius: 8px; overflow: hidden; display: flex; justify-content: center; align-items: center; border: 1px solid var(--line);';
-      var type = result.blob.type || '';
+      var type = result.blob.type || inferMimeTypeFromFilenameEs5(result.filename, '');
       var isPlainText = type === 'text/plain' || type.indexOf('text/plain') === 0;
+      var isTextCode = !isPlainText && Boolean(result.extractMeta && isTextCodePreviewExtEs5(result.filename));
       var isDocx = type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' || /\.docx$/i.test(result.filename || '');
+      var isZip = type === 'application/zip' || type === 'application/x-zip-compressed' || /\.zip$/i.test(result.filename || '');
+      var isCloudShareAllowed = ALLOWED_SHARE_MIME_TYPES.indexOf(inferShareMimeType(result.blob, result.filename)) !== -1;
 
       var infoBar = document.createElement('div'); infoBar.style.cssText = 'display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; width: 100%; min-width: 0; max-width: 100%;';
       var copy = document.createElement('div'); copy.style.cssText = 'min-width: 0; max-width: 100%; flex: 1 1 200px; overflow: hidden;';
-      var name = document.createElement('strong'); name.textContent = result.filename; name.style.cssText = 'display: block; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;';
+      var name = document.createElement('strong');
+      name.textContent = result.filename;
+      name.style.cssText = 'display: block; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;';
       var detail = document.createElement('div'); detail.style.cssText = 'font-size: 0.8em; color: var(--muted); overflow-wrap: anywhere; word-break: break-word;';
       detail.textContent = formatBytes(result.blob.size) + ' · dari ' + result.sourceName + (result.note ? ' · ' + result.note : '');
       copy.append(name, detail);
 
       if (type.startsWith('image/')) {
-        var img = document.createElement('img'); img.src = result.previewUrl; img.style.cssText = 'max-width: 100%; max-height: 250px; object-fit: contain; display: block;';
+        var img = document.createElement('img'); img.src = result.previewUrl; img.alt = result.filename; img.style.cssText = 'max-width: 100%; max-height: 250px; object-fit: contain; display: block;';
         previewBox.append(img);
       } else if (type === 'application/pdf') {
         var iframe = document.createElement('iframe'); iframe.src = result.previewUrl; iframe.style.cssText = 'width: 100%; height: 350px; border: none; display: block;';
@@ -2949,6 +3086,38 @@
       } else if (type.startsWith('video/')) {
         var video = document.createElement('video'); video.controls = true; video.src = result.previewUrl; video.style.cssText = 'max-width: 100%; max-height: 300px; display: block;';
         previewBox.append(video);
+      } else if (isZip && result.zipManifest && Array.isArray(result.zipManifest.entries)) {
+        previewBox.className = 'zip-archive-contents';
+        var zipBar = document.createElement('div');
+        zipBar.className = 'zip-archive-bar';
+        var zipTitle = document.createElement('strong');
+        zipTitle.style.color = 'var(--purple)';
+        zipTitle.textContent = 'ZIP · ' + result.zipManifest.entries.length + ' file di dalam arsip';
+        var zipMeta = document.createElement('span');
+        zipMeta.textContent = result.zipManifest.compressionLabel || 'Siap diunduh & dibagikan';
+        zipBar.append(zipTitle, zipMeta);
+
+        var zipRows = document.createElement('div');
+        zipRows.className = 'zip-archive-rows';
+        result.zipManifest.entries.forEach(function (entryItem) {
+          var row = document.createElement('div');
+          row.className = 'zip-archive-row';
+          var left = document.createElement('div');
+          left.className = 'zip-archive-row-left';
+          var bMeta = getZipExtBadgeMeta(entryItem.path);
+          var badge = document.createElement('span');
+          badge.className = 'zip-ext-badge is-sm ' + bMeta.toneClass;
+          badge.textContent = bMeta.label;
+          var label = document.createElement('strong');
+          label.textContent = entryItem.path;
+          left.append(badge, label);
+          var sz = document.createElement('span');
+          sz.className = 'zip-archive-row-size';
+          sz.textContent = formatBytes(entryItem.size);
+          row.append(left, sz);
+          zipRows.append(row);
+        });
+        previewBox.append(zipBar, zipRows);
       } else if (isDocx) {
         previewBox.style.flexDirection = 'column';
         previewBox.style.alignItems = 'stretch';
@@ -2979,6 +3148,19 @@
           docxPreviewBody.textContent = result.textContent || '(Dokumen Word berhasil dibuat dan siap dibuka di Word / WPS Office / Google Docs)';
           previewBox.append(docxPreviewBody);
         }
+      } else if (isTextCode) {
+        previewBox.style.flexDirection = 'column';
+        previewBox.style.alignItems = 'stretch';
+        var codePre = document.createElement('pre');
+        codePre.style.cssText = 'margin: 0; width: 100%; max-height: 240px; overflow-y: auto; padding: 14px; white-space: pre-wrap; word-break: break-word; font-family: "DM Mono", monospace; font-size: 0.78rem; line-height: 1.55; color: var(--ink); box-sizing: border-box;';
+        codePre.textContent = 'Memuat pratinjau teks…';
+        previewBox.append(codePre);
+        result.blob.slice(0, 65536).text().then(function (txt) {
+          result.textContent = txt;
+          codePre.textContent = txt.slice(0, 8000) + (txt.length > 8000 ? '\n\n… (dipotong untuk pratinjau)' : '');
+        }).catch(function () {
+          codePre.textContent = '(Pratinjau teks tidak tersedia)';
+        });
       } else if (isPlainText) {
         previewBox.style.flexDirection = 'column';
         previewBox.style.alignItems = 'stretch';
@@ -3046,34 +3228,47 @@
         editorBar.append(statsSpan, tidyBtn);
         previewBox.append(editorBar, textarea);
       } else {
-        var fallback = document.createElement('div'); fallback.style.padding = '20px'; fallback.style.color = 'var(--muted)'; fallback.textContent = 'Pratinjau tidak tersedia';
-        previewBox.append(fallback);
+        var bInfo = getZipExtBadgeMeta(result.filename);
+        var binaryBox = document.createElement('div');
+        binaryBox.style.cssText = 'display: flex; align-items: center; gap: 12px; padding: 16px; width: 100%;';
+        var binaryBadge = document.createElement('span');
+        binaryBadge.className = 'zip-ext-badge is-sm ' + bInfo.toneClass;
+        binaryBadge.textContent = bInfo.label;
+        var binaryText = document.createElement('span');
+        binaryText.style.cssText = 'font-size: 0.82rem; color: var(--muted);';
+        binaryText.textContent = bInfo.label === 'APK'
+          ? 'Paket Aplikasi Android (.apk) siap diunduh dan dipasang di perangkat.'
+          : 'File siap diunduh dengan tombol Unduh di bawah.';
+        binaryBox.append(binaryBadge, binaryText);
+        previewBox.append(binaryBox);
       }
 
       var actionsDiv = document.createElement('div');
       actionsDiv.style.cssText = 'display: flex; flex-wrap: wrap; gap: 6px; align-items: center; max-width: 100%;';
 
       var download = document.createElement('button'); download.className = 'download-one'; download.type = 'button'; download.dataset.downloadResult = String(index);
-      download.textContent = isPlainText ? 'Unduh TXT' : (isDocx ? 'Unduh DOCX' : 'Unduh');
+      download.textContent = isPlainText ? 'Unduh TXT' : (isDocx ? 'Unduh DOCX' : (isZip ? 'Unduh ZIP' : 'Unduh'));
       actionsDiv.append(download);
 
-      if (type.startsWith('image/') || isPlainText || (isDocx && result.textContent)) {
+      if (type.startsWith('image/') || isPlainText || isTextCode || (isDocx && result.textContent)) {
         var copyBtn = document.createElement('button');
         copyBtn.className = 'download-one';
         copyBtn.type = 'button';
-        copyBtn.textContent = (isPlainText || isDocx) ? 'Salin Teks' : 'copy';
+        copyBtn.textContent = (isPlainText || isDocx || isTextCode) ? 'Salin Teks' : 'copy';
         copyBtn.dataset.copyResult = String(index);
         actionsDiv.append(copyBtn);
       }
 
-      var createLink = document.createElement('button');
-      createLink.className = 'download-one';
-      createLink.type = 'button';
-      createLink.dataset.createShareLink = String(index);
-      applyCreateShareButtonState(createLink, Boolean(result.shareLinkData && result.shareLinkData.short_code));
-      actionsDiv.append(createLink);
+      if (isCloudShareAllowed) {
+        var createLink = document.createElement('button');
+        createLink.className = 'download-one';
+        createLink.type = 'button';
+        createLink.dataset.createShareLink = String(index);
+        applyCreateShareButtonState(createLink, Boolean(result.shareLinkData && result.shareLinkData.short_code));
+        actionsDiv.append(createLink);
+      }
 
-      if (type.startsWith('image/') || isDocx || type.startsWith('audio/') || type.startsWith('video/') || type === 'application/pdf' || isPlainText) {
+      if (type.startsWith('image/') || isDocx || isZip || type.startsWith('audio/') || type.startsWith('video/') || type === 'application/pdf' || isPlainText) {
         var shareBtn = document.createElement('button');
         shareBtn.className = 'download-one';
         shareBtn.type = 'button';
@@ -3348,11 +3543,35 @@
             state.lastFailures.push({ file: state.files[o].name, error: e.message });
           }
         }
+      } else if (tool === 'create-zip') {
+        updateProgress(5, 'Menyiapkan mesin arsip ZIP...');
+        await loadLibrary('https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js', 'JSZip');
+        var zipNameEl = document.getElementById('zip-output-name');
+        var zipFolderEl = document.getElementById('zip-inner-folder');
+        var zipLevelEl = document.getElementById('zip-compression-level');
+        outputs.push(await createZipArchiveFromFiles(state.files, {
+          outputName: zipNameEl ? zipNameEl.value : '',
+          innerFolder: zipFolderEl ? zipFolderEl.value : '',
+          compressionMode: zipLevelEl ? zipLevelEl.value : 'balanced'
+        }));
+      } else if (tool === 'extract-zip') {
+        updateProgress(5, 'Menyiapkan mesin ekstrak ZIP...');
+        await loadLibrary('https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js', 'JSZip');
+        outputs = await extractSelectedEntriesFromZip();
       }
 
       updateProgress(100, 'Merapikan hasil...');
       outputs.forEach(function(out) { out.previewUrl = URL.createObjectURL(out.blob); if (out.warning) showToast(out.warning, 'warning'); });
       state.results = outputs; renderResults();
+
+      if (tool === 'extract-zip' && outputs.length) {
+        outputs.forEach(function (out, idx) {
+          setTimeout(function () {
+            downloadBlob(out.blob, out.filename);
+          }, idx * 220);
+        });
+        setStatus('Berhasil mengekstrak ' + outputs.length + ' file! Unduhan dimulai satu per satu.');
+      }
 
     } catch (criticalError) { setStatus('Kesalahan: ' + criticalError.message, true); } 
     finally { setProcessing(false); }
@@ -5230,12 +5449,549 @@
     try {
       await loadLibrary('https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js', 'JSZip');
       var zip = new window.JSZip();
-      state.results.forEach(function (result) { zip.file(result.filename, result.blob); });
-      var content = await zip.generateAsync({ type: 'blob' });
+      var usedArchivePaths = Object.create(null);
+      state.results.forEach(function (result) {
+        var uniquePath = deduplicateArchivePathEs5(result.filename || 'file', usedArchivePaths);
+        zip.file(uniquePath, result.blob);
+      });
+      var content = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 5 } });
       downloadBlob(content, 'AliRafqiStudio_BanyakFile.zip');
       state.results.forEach(function (r) { saveToHistory(r); });
     } catch (e) { showToast('Gagal membuat ZIP. Unduh file satu per satu.', 'error'); } 
     finally { btn.disabled = false; btn.textContent = originalText; }
+  }
+
+  var MAX_ZIP_ENTRIES_CLIENT = 150;
+  var MAX_ZIP_UNCOMPRESSED_CLIENT = 250 * 1024 * 1024;
+
+  function sanitizeArchiveSegmentEs5(segment, fallback) {
+    var cleaned = String(segment || '')
+      .replace(/[\x00-\x1F\x7F<>:"|?*\\]+/g, '_')
+      .replace(/^\.+$/, '')
+      .trim()
+      .replace(/\.+$/, '');
+    if (!cleaned || cleaned === '.' || cleaned === '..' || /^[._\s]+$/.test(cleaned)) return fallback || 'item';
+    return cleaned.slice(0, 120);
+  }
+
+  function sanitizeFolderNameEs5(rawName, fallback) {
+    var parts = String(rawName || '')
+      .replace(/\.zip$/i, '')
+      .split(/[\/\\]+/);
+    var safeParts = [];
+    for (var i = 0; i < parts.length; i += 1) {
+      var trimmed = String(parts[i] || '').trim();
+      if (trimmed && trimmed !== '.' && trimmed !== '..' && !/^\.+$/.test(trimmed)) {
+        safeParts.push(trimmed);
+      }
+    }
+    return sanitizeArchiveSegmentEs5(safeParts.join('_').replace(/\s+/g, '_'), fallback || 'Ekstrak_ZIP');
+  }
+
+  function sanitizeArchiveEntryPathEs5(rawPath) {
+    var normalized = String(rawPath || '').replace(/\\/g, '/').trim();
+    if (!normalized) return { valid: false, path: '' };
+    if (/^[A-Za-z]:/.test(normalized) || normalized.charAt(0) === '/') return { valid: false, path: '' };
+    if (/[\x00-\x1F\x7F]/.test(normalized)) return { valid: false, path: '' };
+    var parts = normalized.split('/').filter(function (part) { return part.length > 0 && part !== '.'; });
+    if (!parts.length) return { valid: false, path: '' };
+    for (var i = 0; i < parts.length; i += 1) {
+      if (parts[i] === '..') return { valid: false, path: '' };
+    }
+    var cleanParts = parts.map(function (part, idx) {
+      return sanitizeArchiveSegmentEs5(part, idx === parts.length - 1 ? 'file' : 'folder');
+    });
+    return { valid: true, path: cleanParts.join('/') };
+  }
+
+  function deduplicateArchivePathEs5(candidatePath, usedMap) {
+    var clean = candidatePath || 'file';
+    var lower = clean.toLowerCase();
+    if (!usedMap[lower]) {
+      usedMap[lower] = true;
+      return clean;
+    }
+    var lastSlash = clean.lastIndexOf('/');
+    var dir = lastSlash >= 0 ? clean.slice(0, lastSlash + 1) : '';
+    var fname = lastSlash >= 0 ? clean.slice(lastSlash + 1) : clean;
+    var lastDot = fname.lastIndexOf('.');
+    var stem = lastDot > 0 ? fname.slice(0, lastDot) : fname;
+    var ext = lastDot > 0 ? fname.slice(lastDot) : '';
+    for (var counter = 1; counter < 10000; counter += 1) {
+      var attempt = dir + stem + ' (' + counter + ')' + ext;
+      var attemptKey = attempt.toLowerCase();
+      if (!usedMap[attemptKey]) {
+        usedMap[attemptKey] = true;
+        return attempt;
+      }
+    }
+    var fallback = dir + stem + '_' + Date.now() + ext;
+    usedMap[fallback.toLowerCase()] = true;
+    return fallback;
+  }
+
+  function isMacOsMetadataPathEs5(entryPath) {
+    var normalized = String(entryPath || '').replace(/\\/g, '/');
+    if (normalized === '__MACOSX' || normalized.indexOf('__MACOSX/') === 0) return true;
+    var base = normalized.split('/').pop() || '';
+    return base === '.DS_Store' || base.indexOf('._') === 0;
+  }
+
+  function inferMimeTypeFromFilenameEs5(filename, existingMime) {
+    var raw = String(existingMime || '').trim().toLowerCase().split(';')[0].trim();
+    if (raw === 'image/jpg') return 'image/jpeg';
+    if (raw === 'application/x-zip-compressed') return 'application/zip';
+    if (raw && raw !== 'application/octet-stream') return raw;
+    var ext = String(filename || '').split('.').pop().toLowerCase();
+    var map = {
+      apk: 'application/vnd.android.package-archive',
+      zip: 'application/zip',
+      jpg: 'image/jpeg',
+      jpeg: 'image/jpeg',
+      png: 'image/png',
+      webp: 'image/webp',
+      gif: 'image/gif',
+      bmp: 'image/bmp',
+      svg: 'image/svg+xml',
+      mp3: 'audio/mpeg',
+      wav: 'audio/wav',
+      ogg: 'audio/ogg',
+      m4a: 'audio/mp4',
+      aac: 'audio/aac',
+      flac: 'audio/flac',
+      mp4: 'video/mp4',
+      webm: 'video/webm',
+      mov: 'video/quicktime',
+      pdf: 'application/pdf',
+      docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      txt: 'text/plain',
+      csv: 'text/csv',
+      json: 'application/json',
+      js: 'text/javascript',
+      ts: 'text/plain',
+      html: 'text/html',
+      htm: 'text/html',
+      css: 'text/css',
+      md: 'text/plain',
+      xml: 'application/xml'
+    };
+    return map[ext] || 'application/octet-stream';
+  }
+
+  function isTextCodePreviewExtEs5(filename) {
+    var ext = String(filename || '').split('.').pop().toLowerCase();
+    return ['txt', 'md', 'csv', 'json', 'js', 'ts', 'css', 'html', 'htm', 'xml', 'log', 'ini', 'yaml', 'yml'].indexOf(ext) !== -1;
+  }
+
+  function getZipExtBadgeMeta(filename) {
+    var cleanName = String(filename || '');
+    var lastDot = cleanName.lastIndexOf('.');
+    var ext = lastDot > 0 ? cleanName.slice(lastDot + 1).toLowerCase() : '';
+    var label = ext ? ext.slice(0, 5).toUpperCase() : 'FILE';
+    var toneClass = 'tone-other';
+    if (ext === 'apk' || ext === 'xapk') toneClass = 'tone-apk';
+    else if (['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp', 'svg', 'heic'].indexOf(ext) !== -1) toneClass = 'tone-img';
+    else if (['mp3', 'wav', 'ogg', 'm4a', 'aac', 'flac'].indexOf(ext) !== -1) toneClass = 'tone-audio';
+    else if (['mp4', 'webm', 'mkv', 'mov', 'avi'].indexOf(ext) !== -1) toneClass = 'tone-video';
+    else if (ext === 'pdf') toneClass = 'tone-pdf';
+    else if (['doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'txt', 'md', 'csv'].indexOf(ext) !== -1) toneClass = 'tone-doc';
+    else if (['js', 'ts', 'html', 'htm', 'css', 'json', 'xml', 'py', 'java'].indexOf(ext) !== -1) toneClass = 'tone-code';
+    else if (['zip', 'rar', '7z', 'tar', 'gz'].indexOf(ext) !== -1) toneClass = 'tone-zip';
+    return { label: label, toneClass: toneClass };
+  }
+
+  async function createZipArchiveFromFiles(files, opts) {
+    if (!window.JSZip) throw new Error('Library JSZip belum dimuat.');
+    if (!files || !files.length) throw new Error('Pilih minimal 1 file untuk dijadikan ZIP.');
+
+    var outputNameRaw = (opts && opts.outputName) ? opts.outputName.trim() : '';
+    var defaultName = files.length === 1
+      ? files[0].name.replace(/\.[^.]+$/, '') + '_studio'
+      : 'Arsip_AliDev_Studio';
+    var zipFilename = sanitizeFolderNameEs5(outputNameRaw || defaultName, 'Arsip_Studio') + '.zip';
+
+    var innerFolderRaw = (opts && opts.innerFolder) ? opts.innerFolder.trim() : '';
+    var innerFolder = innerFolderRaw ? sanitizeFolderNameEs5(innerFolderRaw, '') : '';
+    var mode = (opts && opts.compressionMode) || 'balanced';
+
+    var zip = new window.JSZip();
+    var usedPaths = Object.create(null);
+    var manifestEntries = [];
+    var totalInputBytes = 0;
+
+    for (var i = 0; i < files.length; i += 1) {
+      var file = files[i];
+      updateProgress(8 + (i / files.length) * 62, 'Menambahkan ' + file.name + ' (' + (i + 1) + '/' + files.length + ')');
+      var safeFile = sanitizeArchiveSegmentEs5(file.name, 'file_' + (i + 1));
+      var targetPath = innerFolder ? (innerFolder + '/' + safeFile) : safeFile;
+      var uniquePath = deduplicateArchivePathEs5(targetPath, usedPaths);
+      var buffer = await readFileAsArrayBuffer(file);
+      totalInputBytes += file.size || 0;
+      zip.file(uniquePath, buffer);
+      manifestEntries.push({ path: uniquePath, size: file.size || 0 });
+    }
+
+    var jszipOptions = {
+      type: 'blob',
+      mimeType: 'application/zip',
+      compression: mode === 'fast' ? 'STORE' : 'DEFLATE'
+    };
+    if (mode !== 'fast') {
+      jszipOptions.compressionOptions = { level: mode === 'max' ? 9 : 5 };
+    }
+
+    updateProgress(78, 'Mengemas arsip ZIP…');
+    var zipBlob = await zip.generateAsync(jszipOptions, function (metadata) {
+      if (metadata && typeof metadata.percent === 'number') {
+        updateProgress(78 + (metadata.percent / 100) * 20, 'Mengemas arsip ZIP (' + Math.round(metadata.percent) + '%)…');
+      }
+    });
+
+    var compressionLabel = mode === 'fast'
+      ? 'Tanpa kompresi (kualitas asli)'
+      : (mode === 'max' ? 'Kompresi maksimal' : 'Kompresi standar');
+    var savedPct = totalInputBytes > 0 ? Math.max(0, Math.round((1 - zipBlob.size / totalInputBytes) * 100)) : 0;
+
+    return {
+      blob: new Blob([zipBlob], { type: 'application/zip' }),
+      filename: zipFilename,
+      sourceName: files.length + ' file' + (innerFolder ? (' · folder ' + innerFolder + '/') : ''),
+      note: compressionLabel + (savedPct > 0 ? (' · hemat ' + savedPct + '%') : ''),
+      zipManifest: {
+        entries: manifestEntries,
+        innerFolder: innerFolder,
+        compressionLabel: compressionLabel + (savedPct > 0 ? (' · hemat ' + savedPct + '%') : '')
+      }
+    };
+  }
+
+  function clearZipExtractState() {
+    state.zipExtract.parseToken += 1;
+    state.zipExtract.archiveName = '';
+    state.zipExtract.zipInstance = null;
+    state.zipExtract.entries = [];
+    state.zipExtract.currentDir = '';
+    state.zipExtract.hideMacOs = true;
+    state.zipExtract.folderName = '';
+    state.zipExtract.keepSubfolders = true;
+    state.zipExtract.skippedUnsafe = 0;
+    state.zipExtract.totalUncompressed = 0;
+    if (state.selectedTool === 'extract-zip') {
+      if (el['run-label']) el['run-label'].textContent = tools['extract-zip'].runLabel;
+      renderZipExplorer();
+    }
+  }
+
+  async function loadZipArchivePreview() {
+    if (state.selectedTool !== 'extract-zip' || !state.files[0]) return;
+    var file = state.files[0];
+    var token = ++state.zipExtract.parseToken;
+    var root = document.getElementById('zip-explorer-root');
+    if (root) {
+      root.replaceChildren();
+      var loadingP = document.createElement('p');
+      loadingP.className = 'sign-hint';
+      loadingP.textContent = 'Membaca isi arsip ZIP…';
+      root.append(loadingP);
+    }
+
+    try {
+      await loadLibrary('https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js', 'JSZip');
+      if (!window.JSZip) throw new Error('Library JSZip belum dimuat.');
+      var buffer = await readFileAsArrayBuffer(file);
+      var zip = await window.JSZip.loadAsync(buffer);
+      if (token !== state.zipExtract.parseToken || state.selectedTool !== 'extract-zip') return;
+
+      var parsedEntries = [];
+      var skippedUnsafe = 0;
+      var totalUncompressed = 0;
+      var keys = Object.keys(zip.files || {});
+
+      for (var i = 0; i < keys.length; i += 1) {
+        var key = keys[i];
+        var entry = zip.files[key];
+        if (!entry || entry.dir) continue;
+
+        var checked = sanitizeArchiveEntryPathEs5(entry.name);
+        if (!checked.valid) {
+          skippedUnsafe += 1;
+          continue;
+        }
+
+        var uncompSize = 0;
+        if (entry._data && typeof entry._data.uncompressedSize === 'number') {
+          uncompSize = Math.max(0, entry._data.uncompressedSize);
+        }
+        totalUncompressed += uncompSize;
+        if (parsedEntries.length >= MAX_ZIP_ENTRIES_CLIENT) {
+          throw new Error('Arsip ZIP melebihi batas aman ' + MAX_ZIP_ENTRIES_CLIENT + ' file.');
+        }
+        if (totalUncompressed > MAX_ZIP_UNCOMPRESSED_CLIENT) {
+          throw new Error('Total isi ZIP setelah diekstrak melebihi batas aman 250 MB di browser.');
+        }
+
+        var cleanPath = checked.path;
+        var slashIdx = cleanPath.lastIndexOf('/');
+        var dirPath = slashIdx >= 0 ? cleanPath.slice(0, slashIdx) : '';
+        var baseFilename = slashIdx >= 0 ? cleanPath.slice(slashIdx + 1) : cleanPath;
+        var isMacNoise = isMacOsMetadataPathEs5(cleanPath);
+
+        parsedEntries.push({
+          rawKey: key,
+          cleanPath: cleanPath,
+          dirPath: dirPath,
+          filename: baseFilename,
+          size: uncompSize,
+          isMacNoise: isMacNoise,
+          selected: !isMacNoise
+        });
+      }
+
+      if (!parsedEntries.length) {
+        throw new Error('Arsip ZIP ini kosong atau tidak memiliki file yang dapat diekstrak.');
+      }
+
+      state.zipExtract.archiveName = file.name;
+      state.zipExtract.zipInstance = zip;
+      state.zipExtract.entries = parsedEntries;
+      state.zipExtract.currentDir = '';
+      state.zipExtract.hideMacOs = true;
+      state.zipExtract.skippedUnsafe = skippedUnsafe;
+      state.zipExtract.totalUncompressed = totalUncompressed;
+
+      renderZipExplorer();
+      setStatus('Terdeteksi ' + parsedEntries.length + ' file di dalam ZIP. Unduh per file atau klik Unduh Semua File.');
+    } catch (err) {
+      if (token !== state.zipExtract.parseToken) return;
+      clearZipExtractState();
+      setStatus('Gagal membaca file ZIP: ' + getErrorMessage(err), true);
+    }
+  }
+
+  function getVisibleZipExtractEntries() {
+    return state.zipExtract.entries.filter(function (entry) {
+      return !(state.zipExtract.hideMacOs && entry.isMacNoise);
+    });
+  }
+
+  function renderZipExplorer() {
+    var root = document.getElementById('zip-explorer-root');
+    if (!root) return;
+    root.replaceChildren();
+
+    var ze = state.zipExtract;
+    if (!ze.zipInstance || !ze.entries.length) {
+      var emptyNote = document.createElement('div');
+      emptyNote.className = 'option-group note-options';
+      emptyNote.innerHTML = '<span>📂</span><p>Pilih file <strong>.zip</strong> di atas untuk langsung melihat semua file di dalamnya dan mengunduhnya satu per satu atau sekaligus.</p>';
+      root.append(emptyNote);
+      if (el['run-conversion']) el['run-conversion'].disabled = true;
+      if (el['run-label']) el['run-label'].textContent = tools['extract-zip'].runLabel;
+      return;
+    }
+
+    var visibleEntries = getVisibleZipExtractEntries();
+    var selectedCount = visibleEntries.filter(function (e) { return e.selected; }).length;
+    if (el['run-conversion']) el['run-conversion'].disabled = state.processing || selectedCount === 0;
+    if (el['run-label']) {
+      el['run-label'].textContent = (selectedCount > 0 && selectedCount < visibleEntries.length)
+        ? ('Unduh File Terpilih (' + selectedCount + ')')
+        : 'Unduh Semua File';
+    }
+
+    var head = document.createElement('div');
+    head.className = 'zip-explorer-head';
+    var headTitleWrap = document.createElement('div');
+    var headEyebrow = document.createElement('p');
+    headEyebrow.className = 'eyebrow';
+    headEyebrow.textContent = 'ISI FILE ZIP';
+    var headTitle = document.createElement('h3');
+    headTitle.textContent = ze.archiveName + ' · ' + visibleEntries.length + ' file terdeteksi';
+    headTitleWrap.append(headEyebrow, headTitle);
+
+    var headStats = document.createElement('span');
+    headStats.className = 'sign-local-badge';
+    headStats.textContent = selectedCount + ' dipilih' + (ze.totalUncompressed > 0 ? (' · ' + formatBytes(ze.totalUncompressed)) : '');
+    head.append(headTitleWrap, headStats);
+    root.append(head);
+
+    if (ze.skippedUnsafe > 0) {
+      var warnBox = document.createElement('div');
+      warnBox.className = 'option-group note-options';
+      warnBox.innerHTML = '<span>⚠</span><p>' + ze.skippedUnsafe + ' entri ber-path tidak aman diabaikan otomatis demi keamanan.</p>';
+      root.append(warnBox);
+    }
+
+    var toolbar = document.createElement('div');
+    toolbar.className = 'zip-explorer-toolbar';
+
+    var hideMacLabel = document.createElement('label');
+    hideMacLabel.className = 'sign-checkbox';
+    var hideMacCheck = document.createElement('input');
+    hideMacCheck.type = 'checkbox';
+    hideMacCheck.checked = ze.hideMacOs;
+    hideMacCheck.addEventListener('change', function () {
+      ze.hideMacOs = this.checked;
+      renderZipExplorer();
+    });
+    hideMacLabel.append(hideMacCheck, document.createTextNode('Sembunyikan file sistem (__MACOSX)'));
+
+    var toolbarActions = document.createElement('div');
+    toolbarActions.className = 'zip-toolbar-actions';
+    var btnSelectAll = document.createElement('button');
+    btnSelectAll.type = 'button';
+    btnSelectAll.className = 'history-action';
+    btnSelectAll.textContent = 'Pilih Semua';
+    btnSelectAll.addEventListener('click', function () {
+      visibleEntries.forEach(function (e) { e.selected = true; });
+      renderZipExplorer();
+    });
+
+    var btnClearSel = document.createElement('button');
+    btnClearSel.type = 'button';
+    btnClearSel.className = 'history-action';
+    btnClearSel.textContent = 'Batal Pilih';
+    btnClearSel.addEventListener('click', function () {
+      visibleEntries.forEach(function (e) { e.selected = false; });
+      renderZipExplorer();
+    });
+    toolbarActions.append(btnSelectAll, btnClearSel);
+    toolbar.append(hideMacLabel, toolbarActions);
+    root.append(toolbar);
+
+    var gridBox = document.createElement('div');
+    gridBox.className = 'zip-extract-grid';
+
+    visibleEntries.forEach(function (entry) {
+      var card = document.createElement('div');
+      card.className = 'zip-extract-card' + (entry.selected ? ' is-selected' : '');
+
+      var top = document.createElement('div');
+      top.className = 'zip-extract-card-top';
+
+      var check = document.createElement('input');
+      check.type = 'checkbox';
+      check.className = 'zip-entry-check';
+      check.checked = entry.selected;
+      check.setAttribute('aria-label', 'Pilih ' + entry.filename);
+      check.addEventListener('change', function () {
+        entry.selected = this.checked;
+        renderZipExplorer();
+      });
+
+      var titleWrap = document.createElement('div');
+      titleWrap.className = 'zip-extract-card-title';
+      var title = document.createElement('strong');
+      title.textContent = entry.filename;
+      title.title = entry.cleanPath;
+      titleWrap.append(title);
+      if (entry.dirPath) {
+        var subLoc = document.createElement('span');
+        subLoc.textContent = entry.cleanPath;
+        subLoc.title = entry.cleanPath;
+        titleWrap.append(subLoc);
+      }
+      top.append(check, titleWrap);
+
+      var center = document.createElement('div');
+      center.className = 'zip-extract-card-center';
+      var bMeta = getZipExtBadgeMeta(entry.filename);
+      var badge = document.createElement('span');
+      badge.className = 'zip-ext-badge ' + bMeta.toneClass;
+      badge.textContent = bMeta.label;
+      center.append(badge);
+
+      var foot = document.createElement('div');
+      foot.className = 'zip-extract-card-foot';
+      var sizeSpan = document.createElement('span');
+      sizeSpan.className = 'zip-extract-card-size';
+      sizeSpan.textContent = entry.size > 0 ? formatBytes(entry.size) : 'File ZIP';
+
+      var quickBtn = document.createElement('button');
+      quickBtn.type = 'button';
+      quickBtn.className = 'zip-card-dl';
+      quickBtn.setAttribute('aria-label', 'Unduh ' + entry.filename);
+      quickBtn.title = 'Unduh ' + entry.filename;
+      quickBtn.innerHTML = '<svg viewBox="0 0 24 24" width="15" height="15" stroke="currentColor" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>';
+      quickBtn.addEventListener('click', async function () {
+        try {
+          quickBtn.disabled = true;
+          var zipEntry = ze.zipInstance.file(entry.rawKey);
+          if (!zipEntry) throw new Error('File tidak ditemukan di ZIP.');
+          var rawBlob = await zipEntry.async('blob');
+          var inferredType = inferMimeTypeFromFilenameEs5(entry.filename, rawBlob.type);
+          var typedBlob = new Blob([rawBlob], { type: inferredType });
+          downloadBlob(typedBlob, entry.filename);
+          showToast(entry.filename + ' berhasil diunduh.', 'success');
+        } catch (err) {
+          showToast('Gagal mengunduh file dari ZIP: ' + getErrorMessage(err), 'error');
+        } finally {
+          quickBtn.disabled = false;
+        }
+      });
+
+      foot.append(sizeSpan, quickBtn);
+      card.append(top, center, foot);
+      gridBox.append(card);
+    });
+
+    if (!visibleEntries.length) {
+      var emptyDir = document.createElement('div');
+      emptyDir.className = 'empty-history';
+      emptyDir.textContent = 'Tidak ada file yang ditampilkan.';
+      gridBox.append(emptyDir);
+    }
+
+    root.append(gridBox);
+  }
+
+  async function extractSelectedEntriesFromZip() {
+    var ze = state.zipExtract;
+    if (!ze.zipInstance || !ze.entries.length) {
+      throw new Error('Pilih file ZIP yang valid terlebih dahulu.');
+    }
+
+    var selectedEntries = getVisibleZipExtractEntries().filter(function (e) { return e.selected; });
+    if (!selectedEntries.length) {
+      throw new Error('Pilih minimal satu file untuk diunduh.');
+    }
+
+    var usedFilenames = Object.create(null);
+    var results = [];
+    var extractedTotalBytes = 0;
+
+    for (var i = 0; i < selectedEntries.length; i += 1) {
+      var item = selectedEntries[i];
+      updateProgress(8 + (i / selectedEntries.length) * 86, 'Menyiapkan ' + item.filename + ' (' + (i + 1) + '/' + selectedEntries.length + ')');
+      var zipEntry = ze.zipInstance.file(item.rawKey);
+      if (!zipEntry) continue;
+
+      var rawBlob = await zipEntry.async('blob');
+      extractedTotalBytes += rawBlob.size || 0;
+      if (extractedTotalBytes > MAX_ZIP_UNCOMPRESSED_CLIENT) {
+        throw new Error('Total ukuran file hasil ekstrak melebihi batas aman 250 MB di browser.');
+      }
+
+      var inferredMime = inferMimeTypeFromFilenameEs5(item.filename, rawBlob.type);
+      var typedBlob = new Blob([rawBlob], { type: inferredMime });
+      var outFilename = deduplicateArchivePathEs5(item.filename, usedFilenames);
+
+      results.push({
+        blob: typedBlob,
+        filename: outFilename,
+        sourceName: ze.archiveName,
+        note: item.dirPath ? ('Lokasi asli: ' + item.cleanPath) : '',
+        extractMeta: {
+          cleanPath: item.cleanPath
+        }
+      });
+    }
+
+    if (!results.length) {
+      throw new Error('Tidak ada file yang berhasil diambil dari arsip ZIP.');
+    }
+    state.resultZipFolderFilter = '';
+    return results;
   }
 
 })();
