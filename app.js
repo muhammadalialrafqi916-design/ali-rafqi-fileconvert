@@ -568,8 +568,12 @@
 
     state.aiFiles.forEach(function (file, index) {
       var li = document.createElement('li');
+      var thumbEl = createFilePreviewElement(file, false);
+      var metaDiv = document.createElement('div');
+      metaDiv.className = 'file-detail';
       var nameSpan = document.createElement('span'); nameSpan.className = 'file-name'; nameSpan.textContent = file.name;
       var sizeSpan = document.createElement('span'); sizeSpan.className = 'file-size'; sizeSpan.textContent = formatBytes(file.size);
+      metaDiv.append(nameSpan, sizeSpan);
       var removeBtn = document.createElement('button'); removeBtn.className = 'remove-file';
       removeBtn.type = 'button';
       removeBtn.innerHTML = '&times;';
@@ -579,7 +583,7 @@
         renderAiFiles();
         setAiStatus(state.aiFiles.length ? 'File diperbarui.' : 'Pilih file PDF atau gambar untuk memulai.');
       });
-      li.append(nameSpan, sizeSpan, removeBtn);
+      li.append(thumbEl, metaDiv, removeBtn);
       el['ai-list'].append(li);
     });
   }
@@ -837,7 +841,8 @@
 
   // --- KODE KONVERSI & FITUR UTAMA LAINNYA DIBAWAH INI TETAP UTUH 100% TANPA DIKURANGI ---
 
-  var GDRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
+  // Scope Google Drive: drive.file untuk akses file terpilih + drive.readonly agar Google Picker menampilkan preview gambar, video, & PDF asli
+  var GDRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.readonly';
   var gdriveConfigState = {
     loaded: false,
     configured: false,
@@ -1128,6 +1133,9 @@
       var tool = tools[state.selectedTool];
       var view = new window.google.picker.DocsView(window.google.picker.ViewId.DOCS);
       view.setIncludeFolders(true);
+      if (window.google.picker.DocsViewMode && window.google.picker.DocsViewMode.GRID) {
+        view.setMode(window.google.picker.DocsViewMode.GRID);
+      }
 
       var builder = new window.google.picker.PickerBuilder()
         .setAppId(gdriveConfigState.projectNumber)
@@ -3434,6 +3442,196 @@
     }
   }
 
+  var filePreviewCache = Object.create(null);
+
+  function getFilePreviewCacheKey(file) {
+    return [file.name || '', file.size || 0, file.lastModified || 0, file.type || ''].join('|');
+  }
+
+  function clearFilePreviewCache() {
+    Object.keys(filePreviewCache).forEach(function (key) {
+      var entry = filePreviewCache[key];
+      if (entry && entry.url && entry.revoke) {
+        try { URL.revokeObjectURL(entry.url); } catch (e) {}
+      }
+      delete filePreviewCache[key];
+    });
+  }
+
+  function resolveFilePreviewKind(file) {
+    var mime = String((file && file.type) || '').toLowerCase();
+    var meta = getZipExtBadgeMeta(file && file.name);
+    if (mime.indexOf('image/') === 0 || meta.toneClass === 'tone-img') return 'image';
+    if (mime.indexOf('video/') === 0 || meta.toneClass === 'tone-video') return 'video';
+    if (mime === 'application/pdf' || meta.toneClass === 'tone-pdf') return 'pdf';
+    return 'other';
+  }
+
+  function captureVideoThumbnailDataUrl(file) {
+    return new Promise(function (resolve) {
+      var tempUrl = '';
+      try {
+        tempUrl = URL.createObjectURL(file);
+      } catch (e) {
+        resolve('');
+        return;
+      }
+      var video = document.createElement('video');
+      var settled = false;
+      var finish = function (dataUrl) {
+        if (settled) return;
+        settled = true;
+        try { video.pause(); } catch (e) {}
+        try { video.removeAttribute('src'); video.load(); } catch (e) {}
+        if (tempUrl) { try { URL.revokeObjectURL(tempUrl); } catch (e) {} }
+        resolve(dataUrl || '');
+      };
+      var timer = setTimeout(function () { finish(''); }, 4000);
+      video.muted = true;
+      video.playsInline = true;
+      video.preload = 'metadata';
+      video.addEventListener('error', function () { clearTimeout(timer); finish(''); }, { once: true });
+      video.addEventListener('loadeddata', function () {
+        var seekTarget = (video.duration && isFinite(video.duration)) ? Math.min(0.6, Math.max(0.05, video.duration * 0.15)) : 0;
+        var draw = function () {
+          try {
+            var vw = video.videoWidth || 160;
+            var vh = video.videoHeight || 120;
+            var scale = Math.min(1, 180 / Math.max(vw, vh));
+            var canvas = document.createElement('canvas');
+            canvas.width = Math.max(2, Math.round(vw * scale));
+            canvas.height = Math.max(2, Math.round(vh * scale));
+            var ctx = canvas.getContext('2d');
+            if (ctx) {
+              ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+              clearTimeout(timer);
+              finish(canvas.toDataURL('image/jpeg', 0.72));
+              return;
+            }
+          } catch (e) {}
+          clearTimeout(timer);
+          finish('');
+        };
+        if (seekTarget > 0 && typeof video.currentTime === 'number') {
+          video.addEventListener('seeked', draw, { once: true });
+          try { video.currentTime = seekTarget; } catch (e) { draw(); }
+        } else {
+          draw();
+        }
+      }, { once: true });
+      video.src = tempUrl;
+    });
+  }
+
+  function capturePdfThumbnailDataUrl(file) {
+    if (!window.pdfjsLib || typeof window.pdfjsLib.getDocument !== 'function') {
+      return Promise.resolve('');
+    }
+    return file.arrayBuffer().then(function (buf) {
+      var loadingTask = window.pdfjsLib.getDocument({ data: buf });
+      return loadingTask.promise.then(function (pdf) {
+        return pdf.getPage(1).then(function (page) {
+          var baseVp = page.getViewport({ scale: 1 });
+          var scale = Math.min(1.2, 160 / Math.max(1, baseVp.width));
+          var vp = page.getViewport({ scale: scale });
+          var canvas = document.createElement('canvas');
+          canvas.width = Math.max(2, Math.round(vp.width));
+          canvas.height = Math.max(2, Math.round(vp.height));
+          var ctx = canvas.getContext('2d');
+          if (!ctx) return '';
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          return page.render({ canvasContext: ctx, viewport: vp }).promise.then(function () {
+            var dataUrl = canvas.toDataURL('image/jpeg', 0.76);
+            try { pdf.destroy(); } catch (e) {}
+            return dataUrl;
+          });
+        });
+      });
+    }).catch(function () {
+      return '';
+    });
+  }
+
+  function populateThumbnailBox(box, file, kind) {
+    var key = getFilePreviewCacheKey(file);
+    var cached = filePreviewCache[key];
+
+    var applyImage = function (url) {
+      if (!url || !box.isConnected) return;
+      var img = document.createElement('img');
+      img.className = 'file-thumb-img';
+      img.alt = 'Pratinjau ' + (file.name || 'file');
+      img.src = url;
+      box.replaceChildren(img);
+      if (kind === 'video') {
+        var playBadge = document.createElement('span');
+        playBadge.className = 'file-thumb-play';
+        playBadge.setAttribute('aria-hidden', 'true');
+        playBadge.textContent = '▶';
+        box.append(playBadge);
+      }
+    };
+
+    if (cached) {
+      if (typeof cached.then === 'function') {
+        cached.then(function (entry) {
+          if (entry && entry.url) applyImage(entry.url);
+        });
+      } else if (cached.url) {
+        applyImage(cached.url);
+      }
+      return;
+    }
+
+    if (kind === 'image') {
+      try {
+        var objUrl = URL.createObjectURL(file);
+        filePreviewCache[key] = { url: objUrl, revoke: true };
+        applyImage(objUrl);
+      } catch (e) {}
+      return;
+    }
+
+    if (kind === 'video') {
+      filePreviewCache[key] = captureVideoThumbnailDataUrl(file).then(function (dataUrl) {
+        var entry = { url: dataUrl, revoke: false };
+        filePreviewCache[key] = entry;
+        if (dataUrl) applyImage(dataUrl);
+        return entry;
+      });
+      return;
+    }
+
+    if (kind === 'pdf') {
+      filePreviewCache[key] = capturePdfThumbnailDataUrl(file).then(function (dataUrl) {
+        var entry = { url: dataUrl, revoke: false };
+        filePreviewCache[key] = entry;
+        if (dataUrl) applyImage(dataUrl);
+        return entry;
+      });
+    }
+  }
+
+  function createFilePreviewElement(file, isGridCard) {
+    var meta = getZipExtBadgeMeta(file && file.name);
+    var kind = resolveFilePreviewKind(file);
+    var box = document.createElement('div');
+    box.className = isGridCard ? 'zip-card-thumb' : 'file-thumb';
+
+    var badge = document.createElement('span');
+    badge.className = 'zip-ext-badge ' + (isGridCard ? '' : 'is-sm ') + meta.toneClass;
+    badge.textContent = meta.label;
+    box.append(badge);
+
+    if (kind === 'image' || kind === 'video' || kind === 'pdf') {
+      queueMicrotask(function () {
+        populateThumbnailBox(box, file, kind);
+      });
+    }
+    return box;
+  }
+
   function renderFiles() {
     if (!el['selected-files'] || !el['run-conversion'] || !el['selected-file-count'] || !el['file-list']) return;
     el['selected-files'].hidden = !state.files.length;
@@ -3467,12 +3665,7 @@
         removeBtn.innerHTML = '&times;';
         topRow.append(titleSpan, removeBtn);
 
-        var badgeWrap = document.createElement('div');
-        badgeWrap.className = 'zip-card-badge-wrap';
-        var badge = document.createElement('span');
-        badge.className = 'zip-ext-badge ' + badgeMeta.toneClass;
-        badge.textContent = badgeMeta.label;
-        badgeWrap.append(badge);
+        var thumbWrap = createFilePreviewElement(file, true);
 
         var metaRow = document.createElement('div');
         metaRow.className = 'zip-card-meta';
@@ -3482,13 +3675,18 @@
         extTag.textContent = badgeMeta.label;
         metaRow.append(sizeTag, extTag);
 
-        li.append(topRow, badgeWrap, metaRow);
+        li.append(topRow, thumbWrap, metaRow);
       } else {
-        var nameSpan = document.createElement('span'); nameSpan.className = 'file-name'; nameSpan.textContent = file.name;
+        var thumbStd = createFilePreviewElement(file, false);
+        var detailDiv = document.createElement('div');
+        detailDiv.className = 'file-detail';
+        var nameSpan = document.createElement('span'); nameSpan.className = 'file-name'; nameSpan.title = file.name; nameSpan.textContent = file.name;
         var sizeSpan = document.createElement('span'); sizeSpan.className = 'file-size'; sizeSpan.textContent = formatBytes(file.size);
+        detailDiv.append(nameSpan, sizeSpan);
         var removeBtnStd = document.createElement('button'); removeBtnStd.className = 'remove-file'; removeBtnStd.type = 'button'; removeBtnStd.dataset.removeFile = String(index);
+        removeBtnStd.setAttribute('aria-label', 'Hapus ' + file.name);
         removeBtnStd.innerHTML = '&times;';
-        li.append(nameSpan, sizeSpan, removeBtnStd);
+        li.append(thumbStd, detailDiv, removeBtnStd);
       }
       el['file-list'].append(li);
     });
@@ -3496,6 +3694,7 @@
 
   function clearFiles() {
     state.files = [];
+    clearFilePreviewCache();
     if (state.selectedTool === 'sign-pdf') clearSignPdfPreview();
     if (state.selectedTool === 'extract-zip') clearZipExtractState();
     renderFiles();
