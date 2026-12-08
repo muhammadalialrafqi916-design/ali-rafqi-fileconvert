@@ -240,29 +240,6 @@
 
         <!-- AI SUMARICE -->
         <div id="ai-summarize-view" hidden>
-          <div class="ai-maint-inline" id="ai-maintenance-inline" hidden role="status">
-            <div class="ai-maint-tri3d is-sm" aria-hidden="true">
-              <svg viewBox="0 0 96 88" width="52" height="48" fill="none">
-                <ellipse cx="48" cy="82" rx="30" ry="4.5" fill="rgba(18, 16, 40, 0.16)"></ellipse>
-                <path d="M51 12L86 73C88 76.5 85.5 81 81.3 81H14.7C10.5 81 8 76.5 10 73L45 12C47 8.5 49 8.5 51 12Z" fill="#b45309"></path>
-                <path d="M48 6L83 67C85 70.5 82.5 75 78.3 75H17.7C13.5 75 11 70.5 13 67L48 6Z" fill="url(#triGoldFaceSm)" stroke="#f59e0b" stroke-width="1.5"></path>
-                <path d="M48 11L78 64.5C79.2 66.7 77.6 69.5 75 69.5H21C18.4 69.5 16.8 66.7 18 64.5L48 11Z" fill="none" stroke="rgba(255,255,255,0.45)" stroke-width="1.5"></path>
-                <rect x="44.2" y="29" width="7.6" height="22" rx="3.8" fill="#1f1606"></rect>
-                <circle cx="48" cy="59.5" r="4.3" fill="#1f1606"></circle>
-                <defs>
-                  <linearGradient id="triGoldFaceSm" x1="20" y1="8" x2="72" y2="74" gradientUnits="userSpaceOnUse">
-                    <stop offset="0%" stop-color="#fde68a"></stop>
-                    <stop offset="55%" stop-color="#fbbf24"></stop>
-                    <stop offset="100%" stop-color="#f59e0b"></stop>
-                  </linearGradient>
-                </defs>
-              </svg>
-            </div>
-            <div class="ai-maint-inline-copy">
-              <strong>AI Sumarice lagi diperbaiki</strong>
-              <p>Lagi dibenerin dulu bagian servernya, jadi belum bisa dipakai sementara. Alat konversi lain tetap aman dipakai seperti biasa.</p>
-            </div>
-          </div>
           <section class="workbench" id="ai-summarize-section" aria-labelledby="ai-workbench-title">
             <div class="workbench-head">
               <div>
@@ -402,40 +379,6 @@
         <button class="outline-button" id="fetch-gdrive-file" type="button">Ambil dari Link</button>
       </div>
     </details>
-  </dialog>
-
-  <dialog class="modal ai-maint-modal" id="ai-maintenance-dialog" aria-labelledby="ai-maint-heading">
-    <div class="ai-maint-card3d">
-      <button class="modal-close ai-maint-x" type="button" data-close-dialog="ai-maintenance-dialog" aria-label="Tutup">×</button>
-      <div class="ai-maint-stage">
-        <div class="ai-maint-tri3d" aria-hidden="true">
-          <svg viewBox="0 0 120 110" width="96" height="88" fill="none">
-            <ellipse cx="60" cy="101" rx="36" ry="5.5" fill="rgba(18, 16, 40, 0.18)"></ellipse>
-            <path d="M64 16L107 90C109.4 94.2 106.4 99.5 101.5 99.5H18.5C13.6 99.5 10.6 94.2 13 90L56 16C58.4 11.8 61.6 11.8 64 16Z" fill="#92400e"></path>
-            <path d="M62 12L105 86C107.4 90.2 104.4 95.5 99.5 95.5H20.5C15.6 95.5 12.6 90.2 15 86L58 12C60.4 7.8 61.6 7.8 62 12Z" fill="#b45309"></path>
-            <path d="M60 7L103 81.5C105.4 85.7 102.4 91 97.5 91H22.5C17.6 91 14.6 85.7 17 81.5L60 7Z" fill="url(#triGoldFaceLg)" stroke="#f59e0b" stroke-width="1.5"></path>
-            <path d="M60 13.5L97 78.5C98.5 81.1 96.6 84.5 93.6 84.5H26.4C23.4 84.5 21.5 81.1 23 78.5L60 13.5Z" fill="none" stroke="rgba(255,255,255,0.52)" stroke-width="2"></path>
-            <rect x="55.2" y="34.5" width="9.6" height="27.5" rx="4.8" fill="#1e1506"></rect>
-            <circle cx="60" cy="72.5" r="5.3" fill="#1e1506"></circle>
-            <defs>
-              <linearGradient id="triGoldFaceLg" x1="25" y1="10" x2="90" y2="90" gradientUnits="userSpaceOnUse">
-                <stop offset="0%" stop-color="#fef08a"></stop>
-                <stop offset="50%" stop-color="#fbbf24"></stop>
-                <stop offset="100%" stop-color="#f59e0b"></stop>
-              </linearGradient>
-            </defs>
-          </svg>
-        </div>
-      </div>
-      <div class="ai-maint-body">
-        <h2 id="ai-maint-heading">AI Sumarice lagi diperbaiki</h2>
-        <p>Lagi ada perbaikan di bagian server AI, jadi fitur ini belum bisa dipakai dulu ya. Alat konversi file yang lain tetap jalan normal.</p>
-      </div>
-      <div class="ai-maint-actions">
-        <button class="primary-button ai-maint-3d-btn" id="ai-maint-back-btn" type="button"><span>Balik ke Konversi</span><b aria-hidden="true">→</b></button>
-        <button class="outline-button" type="button" data-close-dialog="ai-maintenance-dialog">Tutup</button>
-      </div>
-    </div>
   </dialog>
 
   <div class="toast-container" id="global-toast" role="status" aria-live="polite" aria-atomic="true" hidden></div>
