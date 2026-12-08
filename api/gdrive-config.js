@@ -1,10 +1,3 @@
-/**
- * Vercel Serverless Function -> simpan di repo GitHub sebagai: api/gdrive-config.js
- * Membaca API Key Google Picker dari Vercel Environment Variables (AMAN: tidak ada key di GitHub).
- *
- * Di Vercel Dashboard -> Project -> Settings -> Environment Variables, tambahkan:
- *   GOOGLE_PICKER_API_KEY = <API Key baru Anda dari Google Cloud Credentials>
- *   (Opsional) GOOGLE_CLIENT_ID & GOOGLE_PROJECT_NUMBER
  */
 export default function handler(req, res) {
   if (req.method === 'OPTIONS') {
