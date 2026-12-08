@@ -163,8 +163,7 @@
       'ai-drop-zone', 'ai-file-picker', 'ai-choose-files', 'ai-selected-files', 'ai-selected-file-count', 'ai-list',
       'ai-clear-files', 'ai-mode-select', 'ai-question-wrapper', 'ai-custom-question', 'run-ai-summarize', 'ai-run-label',
       'ai-work-status', 'ai-progress-wrap', 'ai-progress-label', 'ai-progress-value', 'ai-progress-bar',
-      'ai-results-section', 'copy-ai-output', 'ai-output-box',
-      'ai-maintenance-dialog', 'ai-maintenance-inline', 'ai-maint-back-btn'
+      'ai-results-section', 'copy-ai-output', 'ai-output-box'
     ].forEach(function (id) { el[id] = document.getElementById(id); });
   }
 
@@ -456,52 +455,13 @@
     if (el['nav-converter-btn']) el['nav-converter-btn'].classList.toggle('is-active', !isAi);
     if (el['nav-results-btn']) el['nav-results-btn'].classList.remove('is-active');
     if (el['nav-ai-summarize-btn']) el['nav-ai-summarize-btn'].classList.toggle('is-active', isAi);
-
-    if (isAi && AI_SUMMARIZE_MAINTENANCE) {
-      syncAiMaintenanceState();
-      openAiMaintenanceDialog();
-    }
-  }
-
-  function openAiMaintenanceDialog() {
-    if (el['ai-maintenance-dialog'] && typeof el['ai-maintenance-dialog'].showModal === 'function') {
-      if (!el['ai-maintenance-dialog'].open) el['ai-maintenance-dialog'].showModal();
-    } else {
-      showToast('AI Sumarice lagi diperbaiki dulu ya.', 'warning');
-    }
-  }
-
-  function syncAiMaintenanceState() {
-    var active = Boolean(AI_SUMMARIZE_MAINTENANCE);
-    if (el['ai-summarize-view']) el['ai-summarize-view'].classList.toggle('is-maintenance', active);
-    if (el['ai-maintenance-inline']) el['ai-maintenance-inline'].hidden = !active;
-    if (el['ai-choose-files']) el['ai-choose-files'].disabled = active;
-    if (el['ai-file-picker']) el['ai-file-picker'].disabled = active;
-    if (el['ai-mode-select']) el['ai-mode-select'].disabled = active;
-    if (el['ai-custom-question']) el['ai-custom-question'].disabled = active;
-    if (active) {
-      if (el['run-ai-summarize']) el['run-ai-summarize'].disabled = true;
-      setAiStatus('Fitur ini lagi diperbaiki dulu ya.');
-    }
   }
 
   // Binding Event Khusus untuk Halaman AI Sumarice
   function bindAiSummarizeEvents() {
-    syncAiMaintenanceState();
-
-    if (el['ai-maint-back-btn']) {
-      el['ai-maint-back-btn'].addEventListener('click', function () {
-        if (el['ai-maintenance-dialog'] && el['ai-maintenance-dialog'].open) {
-          el['ai-maintenance-dialog'].close();
-        }
-        switchView('converter');
-      });
-    }
-
     if (el['ai-choose-files'] && el['ai-file-picker']) {
       el['ai-choose-files'].addEventListener('click', function (e) {
         e.stopPropagation();
-        if (AI_SUMMARIZE_MAINTENANCE) { openAiMaintenanceDialog(); return; }
         el['ai-file-picker'].click();
       });
     }
@@ -509,8 +469,30 @@
     if (el['ai-drop-zone'] && el['ai-file-picker']) {
       el['ai-drop-zone'].addEventListener('click', function (e) {
         if (e.target.closest('button')) return;
-        if (AI_SUMMARIZE_MAINTENANCE) { openAiMaintenanceDialog(); return; }
         el['ai-file-picker'].click();
+      });
+      el['ai-drop-zone'].addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          el['ai-file-picker'].click();
+        }
+      });
+      ['dragenter', 'dragover'].forEach(function (evtName) {
+        el['ai-drop-zone'].addEventListener(evtName, function (e) {
+          e.preventDefault();
+          el['ai-drop-zone'].classList.add('is-dragover');
+        });
+      });
+      ['dragleave', 'drop'].forEach(function (evtName) {
+        el['ai-drop-zone'].addEventListener(evtName, function (e) {
+          e.preventDefault();
+          el['ai-drop-zone'].classList.remove('is-dragover');
+        });
+      });
+      el['ai-drop-zone'].addEventListener('drop', function (e) {
+        if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) {
+          addAiFiles(Array.prototype.slice.call(e.dataTransfer.files));
+        }
       });
       el['ai-file-picker'].addEventListener('change', function () {
         addAiFiles(Array.prototype.slice.call(this.files));
@@ -520,7 +502,7 @@
 
     if (el['ai-clear-files']) {
       el['ai-clear-files'].addEventListener('click', function () {
-        if (state.aiProcessing || AI_SUMMARIZE_MAINTENANCE) return;
+        if (state.aiProcessing) return;
         state.aiFiles = [];
         renderAiFiles();
         if (el['ai-results-section']) el['ai-results-section'].hidden = true;
@@ -554,7 +536,6 @@
   }
 
   function addAiFiles(newFiles) {
-    if (AI_SUMMARIZE_MAINTENANCE) { openAiMaintenanceDialog(); return; }
     if (state.aiProcessing) return;
     var added = 0;
     newFiles.forEach(function (file) {
@@ -581,6 +562,7 @@
     if (!el['ai-selected-files'] || !el['run-ai-summarize'] || !el['ai-selected-file-count'] || !el['ai-list']) return;
     el['ai-selected-files'].hidden = !state.aiFiles.length;
     el['run-ai-summarize'].disabled = !state.aiFiles.length;
+    if (el['ai-clear-files']) el['ai-clear-files'].disabled = !state.aiFiles.length;
     el['ai-selected-file-count'].textContent = state.aiFiles.length + ' File Dipilih';
     el['ai-list'].replaceChildren();
 
@@ -614,9 +596,6 @@
     if (el['ai-progress-value']) el['ai-progress-value'].textContent = p + '%';
     if (label && el['ai-progress-label']) el['ai-progress-label'].textContent = label;
   }
-
-  // Ubah menjadi false jika jalur server Gemini AI Sumarice sudah selesai diperbaiki
-  var AI_SUMMARIZE_MAINTENANCE = true;
 
   // Endpoint backend proxy untuk Gemini AI (API key disimpan di server/Apps Script, bukan di app.js / GitHub)
   var AI_SUMMARIZE_ENDPOINT = (typeof window !== 'undefined' && window.ALIDEV_AI_ENDPOINT)
@@ -681,7 +660,6 @@
 
   // Logika Utama Pemrosesan AI Sumarice (Kirim file langsung ke Gemini AI via Backend Proxy)
   async function runAiSummarize() {
-    if (AI_SUMMARIZE_MAINTENANCE) { openAiMaintenanceDialog(); return; }
     if (state.aiProcessing || !state.aiFiles.length) return;
     if (!state.currentUser || !state.currentUser.id) {
       showToast('Masuk ke akun terlebih dahulu untuk menggunakan AI Sumarice.', 'error');
