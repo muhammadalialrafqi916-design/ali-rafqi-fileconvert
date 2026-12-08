@@ -81,6 +81,9 @@ h2 { margin-bottom: .7rem; font-size: clamp(1.65rem, 3vw, 2.25rem); }
 .wide { width: 100%; }
 .auth-switch { display: flex; justify-content: center; gap: .45rem; margin-top: 1.2rem; color: var(--muted); font-size: .71rem; }
 .auth-switch button { border: 0; padding: 0; color: var(--purple); background: none; font-weight: 800; }
+.auth-legal-links { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem; margin-top: 1.35rem; font-size: .78rem; font-weight: 700; color: var(--muted); }
+.auth-legal-links a, .auth-footnote a { color: var(--purple); text-decoration: none; font-weight: 700; }
+.auth-legal-links a:hover, .auth-footnote a:hover { text-decoration: underline; }
 .auth-footnote { margin: 1.5rem 0 0; padding-top: 1rem; border-top: 1px solid var(--line); color: #9792a5; font-size: .64rem; line-height: 1.6; }
 
 .studio-shell { min-height: 100vh; }
