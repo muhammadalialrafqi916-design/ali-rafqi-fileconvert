@@ -3,7 +3,6 @@
 
   var SUPABASE_URL = 'https://vdugagtqchydcjoqegsh.supabase.co';
   var SUPABASE_ANON_KEY = 'sb_publishable_b67btfPJYVb7Uc2oTonFIg_XQfwr7Hy';
-  // Site Key publik Cloudflare Turnstile (JANGAN pernah menaruh Secret Key di frontend/GitHub)
   var TURNSTILE_SITE_KEY = (typeof window !== 'undefined' && typeof window.ALIDEV_TURNSTILE_SITE_KEY === 'string')
     ? window.ALIDEV_TURNSTILE_SITE_KEY.trim()
     : '0x4AAAAAAGOvsUFvnpYVkFEd';
@@ -894,6 +893,7 @@
       s.src = src;
       s.async = true;
       s.defer = true;
+      s.referrerPolicy = 'strict-origin-when-cross-origin';
       s.onload = function () { s.dataset.loaded = '1'; resolve(); };
       s.onerror = function () { reject(new Error('Gagal memuat skrip ' + src)); };
       document.head.appendChild(s);
@@ -1068,7 +1068,7 @@
       var topOrigin = String(window.location.ancestorOrigins[window.location.ancestorOrigins.length - 1] || '').trim();
       if (/^https?:\/\//i.test(topOrigin)) return topOrigin;
     }
-    return window.location.origin;
+    return window.location.protocol + '//' + window.location.host;
   }
 
   async function downloadPickedDriveFiles(docs) {
@@ -1128,6 +1128,16 @@
       downloadPickedDriveFiles(data.docs);
     } else if (data.action === window.google.picker.Action.CANCEL) {
       setGdriveTriggerBusy(false);
+    } else if (
+      (window.google.picker.Action.ERROR && data.action === window.google.picker.Action.ERROR) ||
+      data.action === 'error'
+    ) {
+      setGdriveTriggerBusy(false);
+      setGdriveDialogStatus(
+        'Jendela Google Drive gagal dimuat di browser ini (biasanya karena pemblokir pelacakan/referrer ketat). Coba matikan sementara pelindung pelacakan untuk situs ini atau gunakan Chrome, atau tempel link publik di bawah.',
+        true
+      );
+      if (el['gdrive-dialog'] && !el['gdrive-dialog'].open) el['gdrive-dialog'].showModal();
     }
   }
 
@@ -1136,31 +1146,40 @@
       showToast('Komponen Google Picker belum siap. Coba klik lagi sebentar lagi.', 'error');
       return;
     }
-    var tool = tools[state.selectedTool];
-    var view = new window.google.picker.DocsView(window.google.picker.ViewId.DOCS);
-    view.setIncludeFolders(true);
+    try {
+      var tool = tools[state.selectedTool];
+      var view = new window.google.picker.DocsView(window.google.picker.ViewId.DOCS);
+      view.setIncludeFolders(true);
 
-    var builder = new window.google.picker.PickerBuilder()
-      .setAppId(gdriveConfigState.projectNumber)
-      .setDeveloperKey(gdriveConfigState.apiKey)
-      .setOAuthToken(gdriveAccessToken)
-      .setOrigin(getGooglePickerOrigin())
-      .setTitle('Pilih file dari Google Drive Anda')
-      .addView(view)
-      .setCallback(handleGooglePickerCallback);
+      var builder = new window.google.picker.PickerBuilder()
+        .setAppId(gdriveConfigState.projectNumber)
+        .setDeveloperKey(gdriveConfigState.apiKey)
+        .setOAuthToken(gdriveAccessToken)
+        .setOrigin(getGooglePickerOrigin())
+        .setTitle('Pilih file dari Google Drive Anda')
+        .addView(view)
+        .setCallback(handleGooglePickerCallback);
 
-    if (window.google.picker.Feature && window.google.picker.Feature.SUPPORT_DRIVES) {
-      builder.enableFeature(window.google.picker.Feature.SUPPORT_DRIVES);
-    }
-    if (tool && tool.maxFiles > 1 && window.google.picker.Feature && window.google.picker.Feature.MULTISELECT_ENABLED) {
-      builder.enableFeature(window.google.picker.Feature.MULTISELECT_ENABLED);
-    }
+      if (window.google.picker.Feature && window.google.picker.Feature.SUPPORT_DRIVES) {
+        builder.enableFeature(window.google.picker.Feature.SUPPORT_DRIVES);
+      }
+      if (tool && tool.maxFiles > 1 && window.google.picker.Feature && window.google.picker.Feature.MULTISELECT_ENABLED) {
+        builder.enableFeature(window.google.picker.Feature.MULTISELECT_ENABLED);
+      }
 
-    if (el['gdrive-dialog'] && el['gdrive-dialog'].open) {
-      el['gdrive-dialog'].close();
+      if (el['gdrive-dialog'] && el['gdrive-dialog'].open) {
+        el['gdrive-dialog'].close();
+      }
+      var picker = builder.build();
+      picker.setVisible(true);
+    } catch (err) {
+      setGdriveTriggerBusy(false);
+      setGdriveDialogStatus(
+        'Gagal membuka jendela Google Drive di browser ini. Silakan coba lagi atau gunakan Chrome / link publik di bawah.',
+        true
+      );
+      if (el['gdrive-dialog'] && !el['gdrive-dialog'].open) el['gdrive-dialog'].showModal();
     }
-    var picker = builder.build();
-    picker.setVisible(true);
   }
 
   function startGoogleOAuthAndOpenPicker() {
@@ -1706,14 +1725,34 @@
     selectTool('images');
   }
 
+  function getUserAvatarInitial(displayName, email) {
+    var candidates = [String(displayName || ''), String(email || '')];
+    for (var i = 0; i < candidates.length; i++) {
+      var trimmed = candidates[i].trim().replace(/^[^A-Za-z0-9\u00C0-\u024F]+/, '');
+      if (trimmed) return trimmed.charAt(0).toUpperCase();
+    }
+    return 'A';
+  }
+
+  function setAvatarElement(node, initial, avatarDataUrl) {
+    if (!node) return;
+    if (node.tagName === 'IMG') {
+      node.src = avatarDataUrl || '';
+    } else {
+      node.textContent = initial;
+    }
+  }
+
   function applyUserToUi() {
     if (!state.currentUser) return;
-    if (el['profile-name']) el['profile-name'].textContent = state.currentUser.displayName;
-    if (el['profile-avatar']) el['profile-avatar'].src = state.currentUser.avatarDataUrl;
-    if (el['welcome-name']) el['welcome-name'].textContent = state.currentUser.displayName.split(' ')[0] + '!';
-    if (el['settings-avatar']) el['settings-avatar'].src = state.currentUser.avatarDataUrl;
-    if (el['settings-name']) el['settings-name'].textContent = state.currentUser.displayName;
-    if (el['settings-username']) el['settings-username'].textContent = state.currentUser.username;
+    var displayName = state.currentUser.displayName || '';
+    var initial = getUserAvatarInitial(displayName, state.currentUser.username);
+    if (el['profile-name']) el['profile-name'].textContent = displayName || state.currentUser.username || 'Profil';
+    setAvatarElement(el['profile-avatar'], initial, state.currentUser.avatarDataUrl);
+    if (el['welcome-name']) el['welcome-name'].textContent = (displayName.split(' ')[0] || 'teman') + '!';
+    setAvatarElement(el['settings-avatar'], initial, state.currentUser.avatarDataUrl);
+    if (el['settings-name']) el['settings-name'].textContent = displayName || state.currentUser.username || 'Profil';
+    if (el['settings-username']) el['settings-username'].textContent = state.currentUser.username || '';
     updateHistoryBadge();
   }
 
@@ -1727,6 +1766,8 @@
     gdriveAccessToken = '';
     gdriveTokenExpiresAt = 0;
     gdriveTokenClient = null;
+    setAvatarElement(el['profile-avatar'], 'A', '');
+    setAvatarElement(el['settings-avatar'], 'A', '');
     clearFiles(); clearResults(); 
     if (el['studio-shell']) el['studio-shell'].hidden = true;
     if (el['auth-screen']) el['auth-screen'].hidden = false;
