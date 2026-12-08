@@ -710,3 +710,61 @@ body.dark-theme { --ink: #f1eff8; --ink-soft: #d3cedf; --muted: #aaa5bb; --paper
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+.gdrive-picker-box {
+  margin-top: 14px;
+  padding: 16px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--paper-alt);
+}
+.gdrive-picker-status {
+  margin: 0 0 14px;
+  font-size: .82rem;
+  line-height: 1.55;
+  color: var(--ink-soft);
+}
+.gdrive-picker-status.is-error {
+  color: var(--danger, #e11d48);
+}
+.gdrive-primary-actions {
+  margin-top: 0;
+  justify-content: flex-start;
+  gap: 10px;
+}
+.gdrive-fallback-details {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.gdrive-fallback-details summary {
+  cursor: pointer;
+  font-size: .78rem;
+  font-weight: 700;
+  color: var(--muted);
+  user-select: none;
+}
+.gdrive-fallback-field {
+  margin: 12px 0 10px;
+}
+.gdrive-fallback-field input {
+  width: 100%;
+  padding: 11px 12px;
+  border: 2px solid var(--line);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--ink);
+}
+.gdrive-fallback-field small {
+  display: block;
+  margin-top: 6px;
+  color: var(--muted);
+}
+.gdrive-fallback-actions {
+  margin-top: 6px;
+  justify-content: flex-start;
+}
+.dark-theme .gdrive-picker-box {
+  background: #231f3a;
+  border-color: #464063;
+}
