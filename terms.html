@@ -1,6 +1,7 @@
 <!doctype html>
 <html lang="id">
 <head>
+  <link rel="icon" type="image/svg+xml" href="app-icon.svg">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description" content="Terms of Service & Acceptable Use Policy for AliDev File Studio (alidev-fileconvert.vercel.app).">
@@ -11,97 +12,181 @@
   <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <style>
     :root {
-      --ink: #1e1a36;
-      --ink-soft: #4e4967;
-      --muted: #6c6784;
-      --paper: #f7f6fb;
+      --ink: #171529;
+      --ink-soft: #37334d;
+      --muted: #77738a;
+      --paper: #f8f7fb;
+      --paper-alt: #f0eef7;
       --card: #ffffff;
-      --line: #e4e0ef;
+      --line: #e1deeb;
       --purple: #6553e8;
-      --purple-wash: #eeebfd;
+      --purple-dark: #4d3cc6;
+      --purple-wash: #eeeaff;
+      --shadow: 0 18px 44px rgba(32, 26, 73, .08);
     }
     * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; overflow-x: clip; }
     body {
+      min-width: 320px;
       margin: 0;
-      font-family: "Manrope", system-ui, -apple-system, sans-serif;
+      font-family: Manrope, Arial, sans-serif;
       color: var(--ink);
       background: var(--paper);
       line-height: 1.7;
+      overflow-x: clip;
     }
-    .legal-shell {
-      width: min(860px, calc(100% - 2rem));
-      margin: 2.2rem auto 3.5rem;
+    .app-background {
+      position: fixed;
+      z-index: -1;
+      inset: 0;
+      overflow: hidden;
+      pointer-events: none;
     }
-    .legal-top {
+    .app-background span {
+      position: absolute;
+      display: block;
+      border-radius: 50%;
+      filter: blur(6px);
+      opacity: .62;
+    }
+    .app-background span:nth-child(1) {
+      width: 440px;
+      height: 440px;
+      top: -250px;
+      right: -120px;
+      background: #e4ddff;
+    }
+    .app-background span:nth-child(2) {
+      width: 360px;
+      height: 360px;
+      bottom: -215px;
+      left: -170px;
+      background: #d5f7ff;
+    }
+    .app-background span:nth-child(3) {
+      width: 240px;
+      height: 240px;
+      top: 42%;
+      left: 44%;
+      background: #fbf0cf;
+      opacity: .26;
+    }
+    .studio-header {
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      min-height: 72px;
+      padding: .75rem clamp(1rem, 3vw, 2.5rem);
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 1rem;
-      margin-bottom: 1.5rem;
+      gap: .85rem 1rem;
+      border-bottom: 1px solid var(--line);
+      background: rgba(248, 247, 251, .85);
+      backdrop-filter: blur(16px);
     }
-    .brand-link {
+    .studio-brand {
       display: inline-flex;
       align-items: center;
-      gap: .65rem;
+      gap: .7rem;
       text-decoration: none;
       color: var(--ink);
+      font-size: .78rem;
       font-weight: 800;
-      font-size: 1rem;
+      line-height: 1.14;
+      letter-spacing: -.03em;
     }
-    .brand-mark {
+    .studio-mark {
       display: grid;
       place-items: center;
-      width: 36px;
-      height: 36px;
-      border-radius: 10px;
-      color: #fff;
+      width: 39px;
+      height: 39px;
+      flex-shrink: 0;
+      border-radius: 13px;
+      color: #ffffff;
       background: var(--purple);
-      font-size: .85rem;
+      font-family: Manrope, Arial, sans-serif;
+      font-size: .8rem;
       font-weight: 800;
+      letter-spacing: -.03em;
+      box-shadow: 4px 4px 0 #d5d0ff;
     }
     .nav-links {
       display: flex;
       flex-wrap: wrap;
-      gap: .65rem;
+      align-items: center;
+      gap: .5rem;
     }
     .nav-links a {
+      display: inline-flex;
+      align-items: center;
+      min-height: 36px;
+      padding: .45rem .8rem;
+      border: 1px solid var(--line);
+      border-radius: 10px;
       text-decoration: none;
+      color: var(--ink-soft);
+      background: rgba(255, 255, 255, .8);
+      font-size: .74rem;
+      font-weight: 800;
+      transition: border-color .18s, color .18s, background .18s;
+    }
+    .nav-links a:hover {
+      border-color: var(--purple);
       color: var(--purple);
       background: var(--purple-wash);
-      padding: .45rem .85rem;
-      border-radius: 8px;
-      font-size: .82rem;
-      font-weight: 700;
+    }
+    .nav-links a.is-primary {
+      color: var(--purple);
+      border-color: #d6cffb;
+      background: var(--purple-wash);
+    }
+    .legal-shell {
+      width: min(860px, calc(100% - 2rem));
+      margin: clamp(1.5rem, 3.5vw, 2.5rem) auto 3.5rem;
     }
     .legal-card {
-      background: var(--card);
-      border: 1px solid var(--line);
-      border-radius: 18px;
-      padding: clamp(1.4rem, 3vw, 2.4rem);
-      box-shadow: 0 12px 32px rgba(27, 22, 66, 0.05);
+      background: rgba(255, 255, 255, .86);
+      backdrop-filter: blur(14px);
+      border: 1px solid rgba(225, 222, 235, .92);
+      border-radius: 20px;
+      padding: clamp(1.35rem, 3vw, 2.35rem);
+      box-shadow: var(--shadow);
     }
     .eyebrow {
-      margin: 0 0 .4rem;
+      display: flex;
+      align-items: center;
+      gap: .55rem;
+      margin: 0 0 .55rem;
       font-family: "DM Mono", monospace;
-      font-size: .72rem;
-      letter-spacing: .08em;
+      font-size: .68rem;
+      font-weight: 500;
+      letter-spacing: .12em;
       text-transform: uppercase;
       color: var(--purple);
     }
+    .eyebrow i {
+      display: inline-block;
+      width: 16px;
+      height: 1px;
+      background: currentColor;
+    }
     h1 {
       margin: 0 0 .5rem;
-      font-size: clamp(1.65rem, 3vw, 2.15rem);
-      line-height: 1.2;
+      font-size: clamp(1.6rem, 3vw, 2.15rem);
+      line-height: 1.15;
+      letter-spacing: -.05em;
     }
     .updated {
       margin: 0 0 1.6rem;
       color: var(--muted);
-      font-size: .84rem;
+      font-size: .82rem;
     }
     h2 {
       margin: 1.8rem 0 .55rem;
-      font-size: 1.12rem;
+      font-size: 1.08rem;
+      letter-spacing: -.03em;
       color: var(--ink);
     }
     p, li {
@@ -124,21 +209,31 @@
       color: #7b2232;
       font-weight: 600;
     }
-    a.inline-link { color: var(--purple); font-weight: 700; }
+    a.inline-link { color: var(--purple); font-weight: 700; word-break: break-word; }
+    @media (max-width: 560px) {
+      .studio-header { min-height: 64px; }
+      .studio-mark { width: 34px; height: 34px; border-radius: 11px; font-size: .74rem; }
+      .nav-links a { font-size: .7rem; padding: .4rem .65rem; min-height: 34px; }
+    }
   </style>
-<script src="/_aistudio-iframe.js?v=659ba4cc"></script></head>
+<script src="/_aistudio-iframe.js?v=b4dec409"></script></head>
 <body>
-  <main class="legal-shell">
-    <div class="legal-top">
-      <a class="brand-link" href="./"><span class="brand-mark">AD</span><span>AliDev File Studio</span></a>
-      <nav class="nav-links" aria-label="Legal navigation">
-        <a href="./">← Kembali ke Aplikasi</a>
-        <a href="privacy.html">Privacy Policy</a>
-      </nav>
-    </div>
+  <div class="app-background" aria-hidden="true"><span></span><span></span><span></span></div>
 
+  <header class="studio-header">
+    <a class="studio-brand" href="./" aria-label="Buka AliDev File Studio">
+      <span class="studio-mark">AD</span>
+      <span>alidev<br>File Studio</span>
+    </a>
+    <nav class="nav-links" aria-label="Legal navigation">
+      <a href="./">← Kembali ke Aplikasi</a>
+      <a class="is-primary" href="privacy.html">Privacy Policy</a>
+    </nav>
+  </header>
+
+  <main class="legal-shell">
     <article class="legal-card">
-      <p class="eyebrow">KETENTUAN LAYANAN · TERMS OF SERVICE</p>
+      <p class="eyebrow"><i></i>KETENTUAN LAYANAN · TERMS OF SERVICE</p>
       <h1>Terms of Service for AliDev File Studio</h1>
       <p class="updated">Effective Date: December 8, 2026 · Website: https://alidev-fileconvert.vercel.app</p>
 
