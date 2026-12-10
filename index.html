@@ -1,12 +1,13 @@
 <!doctype html>
 <html lang="id">
 <head>
-  <meta name="google-site-verification" content="_GHf7nigA1DZ1RDUrq5lyfsn3fLKffuC_U4KXEBKxsE" />
   <link rel="icon" type="image/svg+xml" href="app-icon.svg">
 
+  <meta name="google-site-verification" content="_GHf7nigA1DZ1RDUrq5lyfsn3fLKffuC_U4KXEBKxsE" />
+  <meta name="google-site-verification" content="_uLb3767R0pS7HdVMt8ETTEUVguAnKLgdUU-8FXdhvQ" />
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="description" content="Ali Rafqi File Studio: konverter file yang memproses berkas di browser dengan penyimpanan akun cloud Supabase.">
+  <meta name="description" content="AliDev File Studio: free browser-based file converter and document utility workspace for images, PDFs, Word documents, audio/video, ZIP archives, OCR, and optional Google Drive Picker import.">
   <meta name="theme-color" content="#131228">
   <meta name="referrer" content="strict-origin-when-cross-origin">
   <meta name="application-name" content="AliDev File Studio">
@@ -28,34 +29,36 @@
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.8.0/mammoth.browser.min.js"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/tesseract.js/4.1.1/tesseract.min.js"></script>
-<script src="/_aistudio-iframe.js?v=659ba4cc"></script></head>
+<script src="/_aistudio-iframe.js?v=b4dec409"></script></head>
 <body>
-  <noscript><div class="noscript">Ali Rafqi File Studio membutuhkan JavaScript untuk bekerja.</div></noscript>
+  <noscript><div class="noscript">AliDev File Studio membutuhkan JavaScript untuk bekerja.</div></noscript>
   <div class="app-background" aria-hidden="true"><span></span><span></span><span></span></div>
 
   <section class="auth-screen" id="auth-screen" aria-labelledby="auth-title">
     <div class="auth-layout">
       <div class="auth-intro">
-        <a class="studio-brand" href="https://muhammadalialrafqi916-design.github.io/Portfolio-ali-v2-/"><span class="studio-mark">AD</span><span>Alidev<br>File Studio</span></a>
-        <h1 id="auth-title">Edit file jadi lebih<br><em>praktis.</em></h1>
-        <p class="auth-lead">Ruang kerja personal untuk mengubah gambar, PDF, dokumen, dan audio yang aman,cepat dan tersinkroninasi ke semua perangkat.</p>
-        <div class="trust-list" aria-label="Keunggulan aplikasi">
-          <div><span>01</span><p><strong>Proses di browser</strong><br>Konversi gambar, PDF, dokumen Word, audio/video, arsip ZIP, dan ringkasan dokumen langsung dari perangkat Anda.</p></div>
-          <div><span>02</span><p><strong>Impor Google Drive Opsional</strong><br>Pilih dan ekspor file pribadi Anda langsung lewat Google Picker resmi tanpa menyimpan file di server kami.</p></div>
-          <div><span>03</span><p><strong>Kepatuhan Privasi &amp; Keamanan</strong><br>Patuh pada Google APIs Terms of Service &amp; Limited Use; dilarang keras untuk konten ilegal maupun AI NCII (Non-Consensual Intimate Imagery).</p></div>
+        <a class="studio-brand" href="https://alidev-fileconvert.vercel.app/"><span class="studio-mark">AD</span><span>AliDev<br>File Studio</span></a>
+        <h1 id="auth-title">AliDev File Studio<br><em>Edit &amp; convert files in your browser.</em></h1>
+        <p class="auth-lead"><strong>AliDev File Studio</strong> is a free client-side file converter and document utility web app (konverter file di browser untuk gambar, PDF, dokumen Word, audio/video, arsip ZIP, OCR, dan ringkasan dokumen) with optional Google Drive import and cloud history sync.</p>
+        <div class="trust-list" aria-label="Application overview and compliance">
+          <div><span>01</span><p><strong>100% Client-Side Conversion · Proses di Browser</strong><br>Convert images, split/merge/compress/sign PDFs, extract MP3 audio, crop video, and pack/extract ZIP files directly on your device without storing personal files on our servers.</p></div>
+          <div><span>02</span><p><strong>Optional Google Drive Picker Import</strong><br>Optionally import your selected Google Drive files via official Google Picker into your browser session. We never sell, share, or store Google Drive files on external servers.</p></div>
+          <div><span>03</span><p><strong>Google APIs Terms &amp; Anti-AI NCII Compliance</strong><br>Complies strictly with the Google API Services User Data Policy (Limited Use). AliDev File Studio strictly prohibits illegal content and does not use Google APIs for AI-generated Non-Consensual Intimate Imagery (AI NCII).</p></div>
         </div>
         <div class="auth-legal-links">
           <a href="privacy.html">Privacy Policy (Kebijakan Privasi)</a>
           <span aria-hidden="true">·</span>
           <a href="terms.html">Terms of Service (Ketentuan Layanan)</a>
+          <span aria-hidden="true">·</span>
+          <a href="#public-overview">App Features &amp; Data Usage</a>
         </div>
       </div>
 
       <div class="auth-card">
         <div class="auth-card-heading">
-          <p class="eyebrow" id="auth-kicker">SELAMAT DATANG</p>
+          <p class="eyebrow" id="auth-kicker">STUDIO ACCOUNT</p>
           <h2 id="auth-heading">Masuk ke Studio</h2>
-          <p id="auth-description">Gunakan akun aktif Anda.</p>
+          <p id="auth-description">Sign in or create a free account to open the full workbench and sync activity history across devices.</p>
         </div>
         <form id="auth-form" novalidate>
           <div class="field auth-name-field" hidden>
@@ -87,11 +90,56 @@
         <p class="auth-footnote">Dilindungi standar keamanan &amp; database Cloud. Dengan menggunakan layanan ini, Anda menyetujui <a href="privacy.html">Privacy Policy</a> dan <a href="terms.html">Terms of Service</a>.</p>
       </div>
     </div>
+
+    <div class="public-overview" id="public-overview" aria-labelledby="public-overview-heading">
+      <div class="public-overview-head">
+        <div>
+          <p class="eyebrow">PUBLIC APP OVERVIEW · TANPA LOGIN</p>
+          <h2 id="public-overview-heading">What AliDev File Studio Does &amp; How Data Is Handled</h2>
+        </div>
+        <p>Full product documentation, tool catalog, and Google API compliance disclosures are publicly visible here before signing in.</p>
+      </div>
+
+      <div class="overview-grid">
+        <article class="overview-card">
+          <h3>Image, Audio &amp; Video Utilities</h3>
+          <p>Convert, resize, and crop JPG, PNG, and WebP images; extract MP3 audio from MP4 videos; crop MP4/WebM video frames; and scan text from images via client-side OCR.</p>
+        </article>
+        <article class="overview-card">
+          <h3>PDF &amp; Document Workbench</h3>
+          <p>Convert PDF to JPG/PNG or Word (.docx), compress PDFs to target sizes, merge multiple PDFs, add watermarks, password-protect PDFs, sign PDFs, and summarize documents.</p>
+        </article>
+        <article class="overview-card">
+          <h3>ZIP Archives &amp; Optional Google Drive Import</h3>
+          <p>Package or extract ZIP files locally in your browser. Optionally connect Google Drive via Google Picker to import your selected files directly into your active browser session.</p>
+        </article>
+      </div>
+
+      <div class="compliance-banner">
+        <h3>Google APIs Terms of Service, Limited Use &amp; Anti-AI NCII Commitment</h3>
+        <p>
+          <strong>AliDev File Studio</strong> requests Google Drive permissions strictly to let authenticated users browse and import their own selected files into the browser workbench.
+          Our use and transfer of information received from Google APIs adheres to the
+          <a href="https://developers.google.com/terms/api-services-user-data-policy" target="_blank" rel="noopener noreferrer">Google API Services User Data Policy</a>,
+          including the <strong>Limited Use</strong> requirements. Google Drive data is never stored on external servers, sold, used for advertising, or used to train AI/ML models.
+          <strong>Strict Anti-AI NCII Policy:</strong> AliDev File Studio does not generate, process, or permit AI-generated Non-Consensual Intimate Imagery (AI NCII) or any illegal media.
+        </p>
+      </div>
+
+      <footer class="public-footer">
+        <span><strong>AliDev File Studio</strong> · https://alidev-fileconvert.vercel.app</span>
+        <div class="public-footer-links">
+          <a href="privacy.html">Privacy Policy</a>
+          <a href="terms.html">Terms of Service</a>
+          <a href="mailto:muhammadali.alrafqi916@gmail.com">muhammadali.alrafqi916@gmail.com</a>
+        </div>
+      </footer>
+    </div>
   </section>
 
-  <section class="studio-shell" id="studio-shell" hidden aria-label="Ali Rafqi File Studio">
+  <section class="studio-shell" id="studio-shell" hidden aria-label="AliDev File Studio">
     <header class="studio-header">
-      <a class="studio-brand" href="https://muhammadalialrafqi916-design.github.io/Portfolio-ali-v2-/"><span class="studio-mark">AD</span><span>alidev<br>File Studio</span></a>
+      <a class="studio-brand" href="https://alidev-fileconvert.vercel.app/"><span class="studio-mark">AD</span><span>AliDev<br>File Studio</span></a>
       <div class="header-actions">
         <button class="soft-button install-app-button" type="button" data-install-app>Install website</button>
         <button class="icon-button" id="theme-toggle" type="button" aria-label="Ubah tema" title="Ubah tema">◐</button>
