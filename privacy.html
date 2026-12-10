@@ -232,7 +232,7 @@
   <header class="studio-header">
     <a class="studio-brand" href="./" aria-label="Buka AliDev File Studio">
       <span class="studio-mark">AD</span>
-      <span>alidev<br>File Studio</span>
+      <span>AliDev<br>File Studio</span>
     </a>
     <nav class="nav-links" aria-label="Legal navigation">
       <a href="./">← Kembali ke Aplikasi</a>
@@ -244,60 +244,84 @@
     <article class="legal-card">
       <p class="eyebrow"><i></i>KEBIJAKAN PRIVASI · PRIVACY POLICY</p>
       <h1>Privacy Policy for AliDev File Studio</h1>
-      <p class="updated">Effective Date: December 8, 2026 · Website: https://alidev-fileconvert.vercel.app</p>
+      <p class="updated">Effective Date: December 10, 2026 · Application Name: AliDev File Studio · Website: https://alidev-fileconvert.vercel.app</p>
 
       <p>
-        AliDev File Studio ("we", "our", or "the Application") is a browser-based file conversion and document utility
-        allowing users to convert, compress, sign, merge, archive, and summarize files (images, PDF, Word, audio, video, and ZIP archives).
-        This Privacy Policy explains clearly what data is collected, how Google user data is accessed and used, how data is protected, and how users can manage or delete their data.
+        This Privacy Policy explains how <strong>AliDev File Studio</strong> ("we", "our", or "the Application"), operated by Muhammad Ali Al Rafqi,
+        collects, processes, uses, stores, and protects personal and file-related information when you access
+        <a class="inline-link" href="https://alidev-fileconvert.vercel.app/">https://alidev-fileconvert.vercel.app</a>.
+        AliDev File Studio is a browser-based file converter and document utility workspace for images, PDFs, Word documents, audio/video, ZIP archives, OCR, and optional document summarization.
       </p>
 
-      <h2>1. Information We Collect</h2>
+      <h2>1. Information We Collect &amp; How We Use It</h2>
       <ul>
-        <li><strong>Account Information:</strong> When creating an account or signing in, we collect your email address and optional display name through Supabase Authentication strictly to authenticate your session and sync your conversion history and preferences.</li>
-        <li><strong>Local File Processing:</strong> Core file conversion tools (image conversion, PDF conversion, PDF compression, PDF signing, ZIP creation/extraction, OCR, and video/audio extraction) run locally inside your web browser. Files selected for local conversion are not uploaded to our servers unless you explicitly choose to create a public share link or run AI document summarization.</li>
-        <li><strong>Shared Links (Optional):</strong> When you explicitly click to share a converted file, that output file is stored in Supabase Storage until its selected expiration time or until you delete it.</li>
+        <li><strong>Account &amp; Authentication Information:</strong> When you voluntarily register or sign in, we collect your email address, encrypted password credentials, and optional display name via <strong>Supabase Authentication</strong> solely to verify your identity, maintain your session, and sync your personal settings and activity history across devices.</li>
+        <li><strong>Local Browser File Processing (Zero Server Upload for Core Tools):</strong> Core conversion tools (image format/resize/crop conversion, PDF to image/Word conversion, PDF compression, merging, watermarking, password protection, digital signing, ZIP packaging/extraction, video cropping, MP3 audio extraction, and OCR) run locally inside your browser using client-side JavaScript and WebAssembly. Files processed locally stay on your device and are never uploaded to or stored on AliDev servers.</li>
+        <li><strong>Activity History Metadata:</strong> When signed in, basic non-content metadata (output filename, conversion tool used, timestamp) is stored in your private <code>user_profiles</code> record in Supabase so you can review your recent conversion history.</li>
+        <li><strong>Optional Public Share Links:</strong> If you explicitly click "Buat Link &amp; Kode QR" to share a converted file, that output file is uploaded over HTTPS to Supabase Storage for the expiration window you choose (<strong>1 hour, 24 hours, or 7 days</strong>) and can be deleted manually by you at any time.</li>
+        <li><strong>Security &amp; Anti-Abuse Protection:</strong> Authentication forms use <strong>Cloudflare Turnstile</strong> to prevent automated bot abuse. Standard web server logs (IP address, request timestamp, HTTP status) are processed transiently by our hosting provider (Vercel) for security and uptime reliability.</li>
+        <li><strong>Cookies &amp; Browser Storage:</strong> We use essential <code>localStorage</code> and <code>sessionStorage</code> keys strictly for authentication session state ("Ingat sesi masuk saya") and light/dark UI theme preference. We do <strong>not</strong> use third-party advertising cookies or cross-site behavioral tracking.</li>
       </ul>
 
-      <h2>2. Google Drive Data &amp; Google API Scopes Accessed</h2>
+      <h2>2. Google Drive Data, Requested Scopes &amp; Limited Use Compliance</h2>
       <p>
-        AliDev File Studio integrates optionally with Google Drive and Google Picker so users can import their own files directly into the conversion workbench without downloading and re-uploading manually. When you authorize Google Drive access, the Application requests:
+        AliDev File Studio offers an optional <strong>Import Google Drive</strong> feature powered by Google Identity Services and the official <strong>Google Picker API</strong>.
+        Connecting Google Drive is completely optional and is initiated only when you explicitly click "Import Google Drive" → "Buka Google Drive Saya". When authorized, the Application requests:
       </p>
       <ul>
-        <li><code>https://www.googleapis.com/auth/drive.file</code> — To access and download the specific Google Drive files that you explicitly select inside Google Picker.</li>
-        <li><code>https://www.googleapis.com/auth/drive.readonly</code> — To render visual file thumbnails/previews (images, videos, PDFs) inside the Google Picker selection dialog and download user-selected files into your browser session for conversion.</li>
+        <li><code>https://www.googleapis.com/auth/drive.file</code> — Grants access exclusively to download/export the specific Google Drive files that you explicitly select inside the Google Picker dialog into your active browser session for conversion.</li>
+        <li><code>https://www.googleapis.com/auth/drive.readonly</code> — Allows the official Google Picker dialog to render visual thumbnails and previews for your images, videos, and PDFs so you can accurately identify files before importing them into your browser workbench.</li>
       </ul>
 
       <div class="highlight-box">
         <p>
           Google API Services User Data Policy (Limited Use): AliDev File Studio's use and transfer to any other app of information received from Google APIs will adhere to the
-          Google API Services User Data Policy, including the Limited Use requirements.
+          <a class="inline-link" href="https://developers.google.com/terms/api-services-user-data-policy" target="_blank" rel="noopener noreferrer">Google API Services User Data Policy</a>,
+          including the Limited Use requirements.
         </p>
       </div>
 
       <ul>
-        <li>We do <strong>not</strong> sell, rent, or share Google Drive user data with third parties, advertisers, or data brokers.</li>
-        <li>We do <strong>not</strong> store your Google Drive files or Google OAuth access tokens on external application servers or browser persistent storage (`localStorage`); OAuth access tokens remain strictly in active browser RAM memory for the current session only.</li>
-        <li>We do <strong>not</strong> allow human access to Google user data, and we do <strong>not</strong> use any Google Workspace or Google Drive data to train, fine-tune, or improve generalized artificial intelligence or machine learning (AI/ML) models.</li>
+        <li><strong>Browser-Only Access Token Handling:</strong> Your Google OAuth access token is kept strictly in volatile browser RAM for the active tab session only and is never persisted in <code>localStorage</code>, <code>sessionStorage</code>, cookies, or external backend databases.</li>
+        <li><strong>No Server Storage of Drive Content:</strong> Files imported from Google Drive are fetched directly from Google's servers over HTTPS into your browser memory for local conversion and are never copied to AliDev servers unless you subsequently choose to create a temporary public share link.</li>
+        <li><strong>No Sale, Ads, or Human Review:</strong> We do <strong>not</strong> sell, rent, lease, or transfer Google user data to third parties, data brokers, or advertising networks, and we do <strong>not</strong> allow human personnel to read your Google Drive files.</li>
+        <li><strong>No AI/ML Model Training:</strong> We do <strong>not</strong> use any Google Workspace or Google Drive data to train, fine-tune, or improve generalized artificial intelligence or machine learning (AI/ML) models.</li>
       </ul>
 
-      <h2>3. AI Document Summarization &amp; Prohibited Content</h2>
+      <h2>3. Optional AI Document Summarization &amp; Strict Anti-AI NCII Policy</h2>
       <p>
-        When a user explicitly submits a PDF or image to the optional AI Sumarice feature, the file payload is transmitted securely over HTTPS solely to generate the requested summary or answer and is not retained for model training.
-        Users are strictly prohibited from processing illegal content or generating/distributing AI-generated Non-Consensual Intimate Imagery (NCII).
+        When you explicitly submit a PDF or image to the optional <strong>AI Sumarice</strong> tool, only the document content you submit is transmitted over encrypted HTTPS to generate your requested summary or answer. Submitted documents are not retained for AI model training.
+      </p>
+      <p>
+        <strong>Zero Tolerance for AI NCII &amp; Prohibited Content:</strong> AliDev File Studio strictly prohibits using any feature or integrated Google API for illegal content, malware, child sexual abuse material (CSAM), or generating, modifying, or distributing <strong>AI-generated Non-Consensual Intimate Imagery (AI NCII)</strong>. Accounts violating this policy are terminated immediately.
       </p>
 
-      <h2>4. Data Retention, Security &amp; User Rights</h2>
+      <h2>4. Third-Party Service Providers</h2>
+      <p>AliDev File Studio relies on the following vetted infrastructure providers solely to deliver the features described above:</p>
       <ul>
-        <li>You can revoke Google Drive permissions at any time from your Google Account permissions page: <a class="inline-link" href="https://myaccount.google.com/permissions" target="_blank" rel="noopener noreferrer">https://myaccount.google.com/permissions</a>.</li>
-        <li>You can clear your saved Studio activity history and shared links at any time from your Account Settings dialog ("Bersihkan Riwayat Cloud") or request full account deletion by emailing our support contact below.</li>
-        <li>All network communication between your browser, authentication endpoints, and Google APIs is encrypted in transit via HTTPS/TLS.</li>
+        <li><strong>Vercel:</strong> Static web hosting and serverless API configuration delivery.</li>
+        <li><strong>Supabase:</strong> User authentication, encrypted row-level user profile storage, and temporary expiring shared-file storage.</li>
+        <li><strong>Google LLC (Google Identity Services &amp; Google Picker API):</strong> Optional user-initiated Google Drive file selection and import.</li>
+        <li><strong>Cloudflare Turnstile:</strong> Automated bot and spam protection on sign-in and registration forms.</li>
       </ul>
 
-      <h2>5. Contact Information</h2>
+      <h2>5. Data Retention, Security &amp; Your Privacy Rights</h2>
+      <ul>
+        <li><strong>Encryption in Transit:</strong> All traffic between your browser, authentication endpoints, Supabase, and Google APIs is protected with HTTPS/TLS encryption and strict referrer policies.</li>
+        <li><strong>Revoking Google Access:</strong> You may revoke AliDev File Studio's access to your Google account at any time via <a class="inline-link" href="https://myaccount.google.com/permissions" target="_blank" rel="noopener noreferrer">https://myaccount.google.com/permissions</a>.</li>
+        <li><strong>Managing &amp; Deleting Your Data:</strong> You can clear your saved Studio activity history and shared links at any time in Account Settings ("Bersihkan Riwayat Cloud"), or request full account access, correction, export, or permanent deletion by emailing us (processed within 7 business days).</li>
+      </ul>
+
+      <h2>6. Children's Privacy</h2>
       <p>
-        If you have questions about this Privacy Policy, data collection, or deletion requests, please contact the developer at:
-        <br><strong>Muhammad Ali Al Rafqi</strong> · Email: <a class="inline-link" href="mailto:muhammadali.alrafqi916@gmail.com">muhammadali.alrafqi916@gmail.com</a>
+        AliDev File Studio is not directed to children under 13 years of age (or the applicable age of digital consent in your jurisdiction), and we do not knowingly collect personal information from children without parental consent.
+      </p>
+
+      <h2>7. Changes &amp; Contact Information</h2>
+      <p>
+        We may update this Privacy Policy to reflect improvements or legal requirements; the effective date at the top indicates the latest revision.
+        For questions, privacy requests, or account deletion, please contact:
+        <br><strong>Muhammad Ali Al Rafqi (Developer of AliDev File Studio)</strong> · Email: <a class="inline-link" href="mailto:muhammadali.alrafqi916@gmail.com">muhammadali.alrafqi916@gmail.com</a>
       </p>
     </article>
   </main>
