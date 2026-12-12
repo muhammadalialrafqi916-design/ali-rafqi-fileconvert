@@ -284,6 +284,10 @@
     if (el['nav-results-btn']) {
       el['nav-results-btn'].addEventListener('click', function () {
         switchView('converter');
+        if (!state.results.length) {
+          showToast('Belum ada hasil konversi untuk ditampilkan.', 'info');
+          return;
+        }
         var target = document.getElementById('results-section');
         if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
       });
@@ -305,6 +309,32 @@
       el['drop-zone'].addEventListener('click', function (event) {
         if (event.target.closest('button')) return;
         el['file-picker'].click();
+      });
+      el['drop-zone'].addEventListener('keydown', function (event) {
+        if (state.processing) return;
+        if (event.key === 'Enter' || event.key === ' ') {
+          if (event.target && event.target.closest('button')) return;
+          event.preventDefault();
+          el['file-picker'].click();
+        }
+      });
+      ['dragenter', 'dragover'].forEach(function (evtName) {
+        el['drop-zone'].addEventListener(evtName, function (event) {
+          event.preventDefault();
+          if (!state.processing) el['drop-zone'].classList.add('is-dragging');
+        });
+      });
+      ['dragleave', 'drop'].forEach(function (evtName) {
+        el['drop-zone'].addEventListener(evtName, function (event) {
+          event.preventDefault();
+          el['drop-zone'].classList.remove('is-dragging');
+        });
+      });
+      el['drop-zone'].addEventListener('drop', function (event) {
+        if (state.processing) return;
+        if (event.dataTransfer && event.dataTransfer.files && event.dataTransfer.files.length) {
+          addFiles(Array.prototype.slice.call(event.dataTransfer.files));
+        }
       });
     }
     if (el['file-picker']) {
@@ -480,16 +510,17 @@
       ['dragenter', 'dragover'].forEach(function (evtName) {
         el['ai-drop-zone'].addEventListener(evtName, function (e) {
           e.preventDefault();
-          el['ai-drop-zone'].classList.add('is-dragover');
+          if (!state.aiProcessing) el['ai-drop-zone'].classList.add('is-dragging');
         });
       });
       ['dragleave', 'drop'].forEach(function (evtName) {
         el['ai-drop-zone'].addEventListener(evtName, function (e) {
           e.preventDefault();
-          el['ai-drop-zone'].classList.remove('is-dragover');
+          el['ai-drop-zone'].classList.remove('is-dragging');
         });
       });
       el['ai-drop-zone'].addEventListener('drop', function (e) {
+        if (state.aiProcessing) return;
         if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) {
           addAiFiles(Array.prototype.slice.call(e.dataTransfer.files));
         }
@@ -505,6 +536,10 @@
         if (state.aiProcessing) return;
         state.aiFiles = [];
         renderAiFiles();
+        if (el['ai-output-box']) {
+          el['ai-output-box'].textContent = '';
+          delete el['ai-output-box'].dataset.rawText;
+        }
         if (el['ai-results-section']) el['ai-results-section'].hidden = true;
         setAiStatus('Pilih file PDF atau gambar untuk memulai.');
       });
@@ -523,10 +558,11 @@
 
     if (el['copy-ai-output']) {
       el['copy-ai-output'].addEventListener('click', async function () {
-        var text = el['ai-output-box'] ? el['ai-output-box'].textContent : '';
+        var box = el['ai-output-box'];
+        var text = box ? (box.dataset.rawText || box.textContent || '') : '';
         if (!text) return;
         try {
-          await navigator.clipboard.writeText(text);
+          await copyTextToClipboard(text);
           showToast('Ringkasan AI berhasil disalin!', 'success');
         } catch (err) {
           showToast('Gagal menyalin teks.', 'error');
@@ -581,6 +617,13 @@
         if (state.aiProcessing) return;
         state.aiFiles.splice(index, 1);
         renderAiFiles();
+        if (!state.aiFiles.length) {
+          if (el['ai-output-box']) {
+            el['ai-output-box'].textContent = '';
+            delete el['ai-output-box'].dataset.rawText;
+          }
+          if (el['ai-results-section']) el['ai-results-section'].hidden = true;
+        }
         setAiStatus(state.aiFiles.length ? 'File diperbarui.' : 'Pilih file PDF atau gambar untuk memulai.');
       });
       li.append(thumbEl, metaDiv, removeBtn);
@@ -652,14 +695,93 @@
     canvas.width = Math.max(1, Math.round(w * scale));
     canvas.height = Math.max(1, Math.round(h * scale));
     var ctx = canvas.getContext('2d');
+    if (!ctx) {
+      return {
+        mimeType: getAiFileMimeType(file),
+        base64: String(dataUrl).split(',')[1] || ''
+      };
+    }
     ctx.fillStyle = '#FFFFFF';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
     var compressedUrl = canvas.toDataURL('image/jpeg', 0.78);
+    canvas.width = 0;
+    canvas.height = 0;
     return {
       mimeType: 'image/jpeg',
       base64: String(compressedUrl).split(',')[1] || ''
     };
+  }
+
+  function escapeAiHtml(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function renderAiMarkdown(markdown) {
+    var escaped = escapeAiHtml(markdown || '').replace(/\r\n/g, '\n');
+    var lines = escaped.split('\n');
+    var html = [];
+    var inUl = false;
+    var inOl = false;
+
+    function formatInline(text) {
+      return text
+        .replace(/`([^`]+)`/g, '<code style="background:rgba(128,128,128,0.18);padding:2px 5px;border-radius:4px;font-family:monospace;font-size:0.9em;">$1</code>')
+        .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+        .replace(/\*([^*]+)\*/g, '<em>$1</em>');
+    }
+
+    function closeLists() {
+      if (inUl) { html.push('</ul>'); inUl = false; }
+      if (inOl) { html.push('</ol>'); inOl = false; }
+    }
+
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i].trim();
+      if (!line) {
+        closeLists();
+        continue;
+      }
+
+      var h3 = line.match(/^###\s+(.+)$/);
+      var h2 = line.match(/^##\s+(.+)$/);
+      var h1 = line.match(/^#\s+(.+)$/);
+      var ul = line.match(/^[-*•]\s+(.+)$/);
+      var ol = line.match(/^\d+\.\s+(.+)$/);
+
+      if (h3) {
+        closeLists();
+        html.push('<h4 style="margin:14px 0 6px;font-size:1rem;font-weight:700;">' + formatInline(h3[1]) + '</h4>');
+      } else if (h2) {
+        closeLists();
+        html.push('<h3 style="margin:16px 0 8px;font-size:1.08rem;font-weight:700;">' + formatInline(h2[1]) + '</h3>');
+      } else if (h1) {
+        closeLists();
+        html.push('<h2 style="margin:16px 0 8px;font-size:1.18rem;font-weight:800;">' + formatInline(h1[1]) + '</h2>');
+      } else if (ul) {
+        if (inOl) { html.push('</ol>'); inOl = false; }
+        if (!inUl) { html.push('<ul style="margin:6px 0 10px 20px;padding:0;list-style:disc;">'); inUl = true; }
+        html.push('<li style="margin:4px 0;">' + formatInline(ul[1]) + '</li>');
+      } else if (ol) {
+        if (inUl) { html.push('</ul>'); inUl = false; }
+        if (!inOl) { html.push('<ol style="margin:6px 0 10px 20px;padding:0;list-style:decimal;">'); inOl = true; }
+        html.push('<li style="margin:4px 0;">' + formatInline(ol[1]) + '</li>');
+      } else if (/^---+$/.test(line)) {
+        closeLists();
+        html.push('<hr style="border:none;border-top:1px solid var(--border-color);margin:12px 0;">');
+      } else {
+        closeLists();
+        html.push('<p style="margin:6px 0;">' + formatInline(line) + '</p>');
+      }
+    }
+
+    closeLists();
+    return html.join('');
   }
 
   // Logika Utama Pemrosesan AI Sumarice (Kirim file langsung ke Gemini AI via Backend Proxy)
@@ -747,77 +869,6 @@
 
       var aiResponseText = resultJson.text;
 
-  function escapeAiHtml(str) {
-    return String(str || '')
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&#39;');
-  }
-
-  function renderAiMarkdown(markdown) {
-    var escaped = escapeAiHtml(markdown || '').replace(/\r\n/g, '\n');
-    var lines = escaped.split('\n');
-    var html = [];
-    var inUl = false;
-    var inOl = false;
-
-    function formatInline(text) {
-      return text
-        .replace(/`([^`]+)`/g, '<code style="background:rgba(128,128,128,0.18);padding:2px 5px;border-radius:4px;font-family:monospace;font-size:0.9em;">$1</code>')
-        .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-        .replace(/\*([^*]+)\*/g, '<em>$1</em>');
-    }
-
-    function closeLists() {
-      if (inUl) { html.push('</ul>'); inUl = false; }
-      if (inOl) { html.push('</ol>'); inOl = false; }
-    }
-
-    for (var i = 0; i < lines.length; i++) {
-      var line = lines[i].trim();
-      if (!line) {
-        closeLists();
-        continue;
-      }
-
-      var h3 = line.match(/^###\s+(.+)$/);
-      var h2 = line.match(/^##\s+(.+)$/);
-      var h1 = line.match(/^#\s+(.+)$/);
-      var ul = line.match(/^[-*•]\s+(.+)$/);
-      var ol = line.match(/^\d+\.\s+(.+)$/);
-
-      if (h3) {
-        closeLists();
-        html.push('<h4 style="margin:14px 0 6px;font-size:1rem;font-weight:700;">' + formatInline(h3[1]) + '</h4>');
-      } else if (h2) {
-        closeLists();
-        html.push('<h3 style="margin:16px 0 8px;font-size:1.08rem;font-weight:700;">' + formatInline(h2[1]) + '</h3>');
-      } else if (h1) {
-        closeLists();
-        html.push('<h2 style="margin:16px 0 8px;font-size:1.18rem;font-weight:800;">' + formatInline(h1[1]) + '</h2>');
-      } else if (ul) {
-        if (inOl) { html.push('</ol>'); inOl = false; }
-        if (!inUl) { html.push('<ul style="margin:6px 0 10px 20px;padding:0;list-style:disc;">'); inUl = true; }
-        html.push('<li style="margin:4px 0;">' + formatInline(ul[1]) + '</li>');
-      } else if (ol) {
-        if (inUl) { html.push('</ul>'); inUl = false; }
-        if (!inOl) { html.push('<ol style="margin:6px 0 10px 20px;padding:0;list-style:decimal;">'); inOl = true; }
-        html.push('<li style="margin:4px 0;">' + formatInline(ol[1]) + '</li>');
-      } else if (/^---+$/.test(line)) {
-        closeLists();
-        html.push('<hr style="border:none;border-top:1px solid var(--border-color);margin:12px 0;">');
-      } else {
-        closeLists();
-        html.push('<p style="margin:6px 0;">' + formatInline(line) + '</p>');
-      }
-    }
-
-    closeLists();
-    return html.join('');
-  }
-
       updateAiProgress(100, 'Selesai!');
       if (el['ai-output-box']) {
         el['ai-output-box'].dataset.rawText = aiResponseText.trim();
@@ -832,8 +883,8 @@
       showToast('Gagal memproses dokumen dengan AI.', 'error');
     } finally {
       state.aiProcessing = false;
-      if (el['run-ai-summarize']) el['run-ai-summarize'].disabled = false;
-      if (el['ai-clear-files']) el['ai-clear-files'].disabled = false;
+      if (el['run-ai-summarize']) el['run-ai-summarize'].disabled = !state.aiFiles.length;
+      if (el['ai-clear-files']) el['ai-clear-files'].disabled = !state.aiFiles.length;
       if (el['ai-progress-wrap']) el['ai-progress-wrap'].hidden = true;
     }
   }
@@ -1571,12 +1622,13 @@
         };
 
         if (authResp.data.user) {
-          await supabaseClient.from('user_profiles').upsert([{
+          var regUpsertResp = await supabaseClient.from('user_profiles').upsert([{
             id: authResp.data.user.id,
             username: dName,
             email: email,
             user_data: defaultData
           }]);
+          if (regUpsertResp.error) throw regUpsertResp.error;
 
           var avatarUrl = await generateAvatarDataUrl(dName);
           state.currentUser = {
@@ -1604,6 +1656,7 @@
           .select('*')
           .eq('id', signInResp.data.user.id)
           .maybeSingle();
+        if (profileResp.error) throw profileResp.error;
 
         var profile = profileResp.data;
         var displayName = profile?.username || signInResp.data.user.user_metadata?.full_name || email.split('@')[0];
@@ -1612,12 +1665,13 @@
 
         // Jika akun baru saja mengonfirmasi email dan profil belum dibuat, buat otomatis sekarang setelah sesi terverifikasi
         if (!profile && signInResp.data.user) {
-          await supabaseClient.from('user_profiles').upsert([{
+          var loginUpsertResp = await supabaseClient.from('user_profiles').upsert([{
             id: signInResp.data.user.id,
             username: displayName,
             email: email,
             user_data: { history: [], settings: { autoConvert: false, autoDelete: false } }
           }]);
+          if (loginUpsertResp.error) throw loginUpsertResp.error;
         }
 
         state.currentUser = {
@@ -1689,16 +1743,29 @@
       .from('user_profiles')
       .select('*')
       .eq('id', user.id)
-      .single();
+      .maybeSingle();
+    if (profileResp.error) throw profileResp.error;
 
     var profile = profileResp.data;
-    var displayName = profile?.username || user.user_metadata?.full_name || user.email.split('@')[0];
-    var savedData = profile?.user_data || { history: [], settings: {} };
+    var fallbackName = (user.email || '').split('@')[0] || 'Teman';
+    var displayName = profile?.username || user.user_metadata?.full_name || fallbackName;
+    var savedData = profile?.user_data || { history: [], settings: { autoConvert: false, autoDelete: false } };
+
+    if (!profile) {
+      var restoreUpsert = await supabaseClient.from('user_profiles').upsert([{
+        id: user.id,
+        username: displayName,
+        email: user.email || '',
+        user_data: savedData
+      }]);
+      if (restoreUpsert.error) throw restoreUpsert.error;
+    }
+
     var avatarUrl = await generateAvatarDataUrl(displayName);
 
     state.currentUser = {
       id: user.id,
-      username: user.email,
+      username: user.email || '',
       displayName: displayName,
       avatarDataUrl: avatarUrl,
       history: savedData.history || [],
@@ -1749,12 +1816,22 @@
     state.currentUser = null;
     state.sharedLinks = [];
     state.pendingShareResult = null;
+    state.aiFiles = [];
+    shareDedupCache = Object.create(null);
+    shareTimestamps = [];
     gdriveAccessToken = '';
     gdriveTokenExpiresAt = 0;
     gdriveTokenClient = null;
     setAvatarElement(el['profile-avatar'], 'A', '');
     setAvatarElement(el['settings-avatar'], 'A', '');
-    clearFiles(); clearResults(); 
+    if (el['ai-output-box']) {
+      el['ai-output-box'].textContent = '';
+      delete el['ai-output-box'].dataset.rawText;
+    }
+    if (el['ai-results-section']) el['ai-results-section'].hidden = true;
+    renderAiFiles();
+    switchView('converter');
+    clearFiles(); clearResults();
     if (el['studio-shell']) el['studio-shell'].hidden = true;
     if (el['auth-screen']) el['auth-screen'].hidden = false;
     if (el['settings-dialog']) el['settings-dialog'].close();
@@ -1764,20 +1841,26 @@
   async function deleteAllLocalData() {
     if (!confirm('Bersihkan seluruh riwayat aktivitas dari cloud?')) return;
     if (!state.currentUser) return;
+    var prevHistory = state.currentUser.history;
     try {
-      state.currentUser.history = [];
-      await supabaseClient
+      var delResp = await supabaseClient
         .from('user_profiles')
         .update({ user_data: { history: [], settings: state.currentUser.settings } })
         .eq('id', state.currentUser.id);
-      
+      if (delResp.error) throw delResp.error;
+
+      state.currentUser.history = [];
       updateHistoryBadge();
-      alert('Riwayat berhasil dibersihkan dari cloud.');
-    } catch (error) { alert('Gagal menghapus data.'); }
+      showToast('Riwayat berhasil dibersihkan dari cloud.', 'success');
+    } catch (error) {
+      state.currentUser.history = prevHistory;
+      showToast('Gagal menghapus data: ' + getErrorMessage(error), 'error');
+    }
   }
 
   async function saveToHistory(resultData) {
     if (!state.currentUser || !state.currentUser.id) return;
+    var prevHistory = (state.currentUser.history || []).slice();
     try {
       var newEntry = {
         id: Date.now(),
@@ -1790,11 +1873,11 @@
         shareFilePath: resultData.shareFilePath || null,
         expiresAt: resultData.expiresAt || null
       };
-      
+
       state.currentUser.history.unshift(newEntry);
       if (state.currentUser.history.length > 50) state.currentUser.history.pop();
 
-      await supabaseClient
+      var histResp = await supabaseClient
         .from('user_profiles')
         .update({
           user_data: {
@@ -1803,9 +1886,11 @@
           }
         })
         .eq('id', state.currentUser.id);
+      if (histResp.error) throw histResp.error;
 
       updateHistoryBadge();
     } catch (e) {
+      state.currentUser.history = prevHistory;
       console.error('Gagal simpan riwayat ke cloud', e);
       showToast('Gagal menyimpan riwayat ke cloud: ' + getErrorMessage(e), 'error');
     }
@@ -2144,7 +2229,9 @@
 
     // Cegah duplikasi unggahan untuk hasil file & masa aktif yang sama persis
     var dedupKey = state.currentUser.id + '|' + String(result.filename || 'file') + '|' + String(result.blob.size) + '|' + String(expiryHours) + '|' + String(result.editRevision || 0);
-    if (shareDedupCache[dedupKey] && new Date(shareDedupCache[dedupKey].expires_at).getTime() > Date.now()) {
+    var cachedLinkEntry = shareDedupCache[dedupKey];
+    var cachedExpMs = cachedLinkEntry && cachedLinkEntry.expires_at ? new Date(cachedLinkEntry.expires_at).getTime() : NaN;
+    if (cachedLinkEntry && isFinite(cachedExpMs) && cachedExpMs > Date.now()) {
       var cachedLink = shareDedupCache[dedupKey];
       result.shareUrl = buildShareUrl(cachedLink.short_code);
       result.shareLinkData = cachedLink;
@@ -2474,9 +2561,9 @@
   async function clearHistory() {
     if (!confirm('Hapus seluruh riwayat unduhanmu dari cloud?')) return;
     if (!state.currentUser) return;
+    var prevHistory = state.currentUser.history;
     try {
-      state.currentUser.history = [];
-      await supabaseClient
+      var clearResp = await supabaseClient
         .from('user_profiles')
         .update({
           user_data: {
@@ -2485,7 +2572,9 @@
           }
         })
         .eq('id', state.currentUser.id);
+      if (clearResp.error) throw clearResp.error;
 
+      state.currentUser.history = [];
       if (el['history-list']) {
         el['history-list'].replaceChildren();
         var empty = document.createElement('div');
@@ -2495,7 +2584,10 @@
       }
       updateHistoryBadge();
       showToast('Riwayat berhasil dikosongkan.', 'success');
-    } catch (e) { alert('Gagal menghapus riwayat.'); }
+    } catch (e) {
+      state.currentUser.history = prevHistory;
+      showToast('Gagal menghapus riwayat: ' + getErrorMessage(e), 'error');
+    }
   }
 
   function selectTool(toolName, skipClear) {
@@ -3316,10 +3408,13 @@
     var token = sign.renderToken;
     try {
       var page = await sign.pdfDocument.getPage(sign.pageNumber); var viewport = page.getViewport({ scale: 1.6 });
-      var ctx = canvas.getContext('2d'); canvas.width = Math.ceil(viewport.width); canvas.height = Math.ceil(viewport.height); canvas.hidden = false;
+      var ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('Browser tidak dapat membuat kanvas pratinjau PDF.');
+      canvas.width = Math.ceil(viewport.width); canvas.height = Math.ceil(viewport.height); canvas.hidden = false;
       if (stage) stage.classList.add('has-pdf');
       if (empty) empty.hidden = true;
       await page.render({ canvasContext: ctx, viewport: viewport }).promise;
+      page.cleanup();
       if (token !== sign.renderToken) return;
       updateSignPageControls(); updateSignatureOverlay();
     } catch (error) { showToast('Gagal merender halaman PDF: ' + getErrorMessage(error), 'error'); }
@@ -3331,10 +3426,42 @@
     if (prev) prev.disabled = sign.pageNumber <= 1; if (next) next.disabled = !sign.pageCount || sign.pageNumber >= sign.pageCount;
   }
 
+  function getFileStem(filename, fallback) {
+    var name = String(filename || '');
+    var dotIdx = name.lastIndexOf('.');
+    var stem = dotIdx > 0 ? name.substring(0, dotIdx) : name;
+    return stem.trim() || (fallback || 'file');
+  }
+
+  function sanitizePdfWinAnsiText(raw, fallback) {
+    var cleaned = String(raw == null ? '' : raw)
+      .replace(/[\r\n\t]+/g, ' ')
+      .replace(/[^\x20-\x7E\u00A0-\u00FF]/g, '')
+      .trim();
+    return cleaned || (fallback || 'AliDev Studio');
+  }
+
+  async function signatureDataUrlToPngBytes(dataUrl) {
+    if (/^data:image\/png;/i.test(String(dataUrl || ''))) {
+      return dataUrlToUint8Array(dataUrl);
+    }
+    var img = await loadImageFromUrl(dataUrl);
+    var c = document.createElement('canvas');
+    c.width = Math.max(1, img.naturalWidth || img.width);
+    c.height = Math.max(1, img.naturalHeight || img.height);
+    var cctx = c.getContext('2d');
+    if (!cctx) throw new Error('Kanvas tidak tersedia untuk tanda tangan.');
+    cctx.drawImage(img, 0, 0);
+    var pngUrl = c.toDataURL('image/png');
+    c.width = 0; c.height = 0;
+    return dataUrlToUint8Array(pngUrl);
+  }
+
   async function signPdfFile(file) {
     var sign = state.signPdf; var scope = document.getElementById('sign-page-scope');
     var sourceBytes = await readFileAsArrayBuffer(file); var pdfDoc = await window.PDFLib.PDFDocument.load(sourceBytes, { ignoreEncryption: true });
-    var signature = await pdfDoc.embedPng(dataUrlToUint8Array(sign.signatureDataUrl)); var pages = pdfDoc.getPages();
+    var signatureBytes = await signatureDataUrlToPngBytes(sign.signatureDataUrl);
+    var signature = await pdfDoc.embedPng(signatureBytes); var pages = pdfDoc.getPages();
     var targetPages = scope && scope.value === 'all' ? pages : [pages[Math.max(0, sign.pageNumber - 1)]];
     var dateFont = sign.includeDate ? await pdfDoc.embedFont(window.PDFLib.StandardFonts.Helvetica) : null;
     targetPages.forEach(function (page) {
@@ -3538,14 +3665,30 @@
           canvas.width = Math.max(2, Math.round(vp.width));
           canvas.height = Math.max(2, Math.round(vp.height));
           var ctx = canvas.getContext('2d');
-          if (!ctx) return '';
+          if (!ctx) {
+            try { page.cleanup(); } catch (e) {}
+            try { pdf.destroy(); } catch (e) {}
+            return '';
+          }
           ctx.fillStyle = '#ffffff';
           ctx.fillRect(0, 0, canvas.width, canvas.height);
           return page.render({ canvasContext: ctx, viewport: vp }).promise.then(function () {
             var dataUrl = canvas.toDataURL('image/jpeg', 0.76);
+            canvas.width = 0;
+            canvas.height = 0;
+            try { page.cleanup(); } catch (e) {}
             try { pdf.destroy(); } catch (e) {}
             return dataUrl;
+          }, function () {
+            canvas.width = 0;
+            canvas.height = 0;
+            try { page.cleanup(); } catch (e) {}
+            try { pdf.destroy(); } catch (e) {}
+            return '';
           });
+        }, function () {
+          try { pdf.destroy(); } catch (e) {}
+          return '';
         });
       });
     }).catch(function () {
@@ -3635,7 +3778,8 @@
   function renderFiles() {
     if (!el['selected-files'] || !el['run-conversion'] || !el['selected-file-count'] || !el['file-list']) return;
     el['selected-files'].hidden = !state.files.length;
-    el['run-conversion'].disabled = !state.files.length;
+    el['run-conversion'].disabled = state.processing || !state.files.length;
+    if (el['clear-files']) el['clear-files'].disabled = state.processing || !state.files.length;
     var totalBytes = state.files.reduce(function (sum, f) { return sum + (f.size || 0); }, 0);
     el['selected-file-count'].textContent = state.selectedTool === 'create-zip'
       ? (state.files.length + ' File Dipilih · ' + formatBytes(totalBytes))
@@ -3966,7 +4110,7 @@
   function setProcessing(isProcessing, statusText) {
     state.processing = isProcessing; document.body.classList.toggle('is-processing', isProcessing);
     if (el['run-conversion']) el['run-conversion'].disabled = isProcessing || !state.files.length;
-    if (el['clear-files']) el['clear-files'].disabled = isProcessing;
+    if (el['clear-files']) el['clear-files'].disabled = isProcessing || !state.files.length;
     if (el['file-picker']) el['file-picker'].disabled = isProcessing;
     document.querySelectorAll('.remove-file').forEach(function (b) { b.disabled = isProcessing; });
 
@@ -4278,9 +4422,10 @@
     var finalHeight = Math.round(cropHeight * scale);
 
     var canvas = document.createElement('canvas');
-    canvas.width = finalWidth;
-    canvas.height = finalHeight;
+    canvas.width = Math.max(1, finalWidth);
+    canvas.height = Math.max(1, finalHeight);
     var ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Browser tidak dapat membuat kanvas untuk gambar.');
 
     if (format === 'jpg') {
       ctx.fillStyle = '#FFFFFF';
@@ -4296,8 +4441,10 @@
     return new Promise(function (resolve, reject) {
       var mime = format === 'jpg' ? 'image/jpeg' : (format === 'webp' ? 'image/webp' : 'image/png');
       canvas.toBlob(function (blob) {
+        canvas.width = 0;
+        canvas.height = 0;
         if (!blob) return reject(new Error('Canvas toBlob gagal'));
-        var baseName = file.name.substring(0, file.name.lastIndexOf('.')) || 'gambar';
+        var baseName = getFileStem(file.name, 'gambar');
         resolve({ blob: blob, filename: baseName + '_studio.' + format, sourceName: file.name });
       }, mime, quality);
     });
@@ -4384,7 +4531,7 @@
       cursorY += 7;
     }
 
-    var baseName = file.name.substring(0, file.name.lastIndexOf('.'));
+    var baseName = getFileStem(file.name, 'dokumen');
     return { blob: doc.output('blob'), filename: baseName + '_studio.pdf', sourceName: file.name };
   }
 
@@ -4475,7 +4622,7 @@
     var pages = pdfDoc.getPages();
 
     var type = options.type;
-    var text = options.text || 'AliDev Studio';
+    var text = sanitizePdfWinAnsiText(options.text, 'AliDev Studio');
     var style = options.style || 'normal';
     var position = options.position || 'bottom-right';
     var opacity = options.opacity || 0.4;
@@ -4514,19 +4661,19 @@
         var rotate = PDFLib.degrees(0);
 
         if (position === 'bottom-right') {
-          x = width - textWidth - 40;
+          x = Math.max(10, width - textWidth - 40);
           y = 40;
         } else if (position === 'bottom-left') {
           x = 40;
           y = 40;
         } else if (position === 'top-right') {
-          x = width - textWidth - 40;
-          y = height - 40;
+          x = Math.max(10, width - textWidth - 40);
+          y = Math.max(20, height - 40);
         } else if (position === 'top-left') {
           x = 40;
-          y = height - 40;
+          y = Math.max(20, height - 40);
         } else if (position === 'center') {
-          x = width / 2 - textWidth / 2;
+          x = Math.max(10, width / 2 - textWidth / 2);
           y = height / 2;
           rotate = PDFLib.degrees(45);
         }
@@ -4541,23 +4688,26 @@
           rotate: rotate
         });
       } else if (type === 'image' && embeddedImage) {
-        var imgDims = embeddedImage.scale(0.25);
+        var maxWmW = Math.max(40, width * 0.4);
+        var maxWmH = Math.max(40, height * 0.4);
+        var imgScale = Math.min(0.25, maxWmW / Math.max(1, embeddedImage.width), maxWmH / Math.max(1, embeddedImage.height));
+        var imgDims = embeddedImage.scale(imgScale);
         var imgW = imgDims.width;
         var imgH = imgDims.height;
 
         var x = 40, y = 40;
         if (position === 'bottom-right') {
-          x = width - imgW - 40;
+          x = Math.max(10, width - imgW - 40);
           y = 40;
         } else if (position === 'bottom-left') {
           x = 40;
           y = 40;
         } else if (position === 'top-right') {
-          x = width - imgW - 40;
-          y = height - imgH - 40;
+          x = Math.max(10, width - imgW - 40);
+          y = Math.max(10, height - imgH - 40);
         } else if (position === 'top-left') {
           x = 40;
-          y = height - 40 - imgH;
+          y = Math.max(10, height - 40 - imgH);
         } else if (position === 'center') {
           x = width / 2 - imgW / 2;
           y = height / 2 - imgH / 2;
@@ -4584,29 +4734,40 @@
   }
 
   async function protectPdfWithPassword(file, password) {
-    var buffer = await readFileAsArrayBuffer(file);
-    var pdf = await window.pdfjsLib.getDocument({ data: buffer }).promise;
     var jsPDF = window.jspdf && window.jspdf.jsPDF;
     if (!jsPDF) throw new Error('Library jsPDF tidak tersedia.');
+    var buffer = await readFileAsArrayBuffer(file);
+    var pdf = await window.pdfjsLib.getDocument({ data: buffer }).promise;
+    if (pdf.numPages > MAX_PDF_PAGES) {
+      await pdf.destroy();
+      throw new Error('PDF memiliki ' + pdf.numPages + ' halaman. Batas enkripsi adalah ' + MAX_PDF_PAGES + ' halaman.');
+    }
 
     var encryptedDoc = null;
     try {
       for (var num = 1; num <= pdf.numPages; num++) {
         updateProgress((num / pdf.numPages) * 90, 'Memproses halaman ' + num + '/' + pdf.numPages);
         var page = await pdf.getPage(num);
-        var viewport = page.getViewport({ scale: 1.5 });
+        var baseVp = page.getViewport({ scale: 1 });
+        var safeScale = Math.min(
+          1.5,
+          2200 / Math.max(1, baseVp.width, baseVp.height),
+          Math.sqrt(5000000 / Math.max(1, baseVp.width * baseVp.height))
+        );
+        var viewport = page.getViewport({ scale: safeScale });
         var canvas = document.createElement('canvas');
-        canvas.width = viewport.width;
-        canvas.height = viewport.height;
+        canvas.width = Math.max(1, Math.ceil(viewport.width));
+        canvas.height = Math.max(1, Math.ceil(viewport.height));
         var ctx = canvas.getContext('2d');
+        if (!ctx) throw new Error('Browser tidak dapat membuat kanvas untuk PDF.');
         ctx.fillStyle = '#ffffff';
         ctx.fillRect(0, 0, canvas.width, canvas.height);
 
         await page.render({ canvasContext: ctx, viewport: viewport }).promise;
         var imgData = canvas.toDataURL('image/jpeg', 0.85);
 
-        var width = viewport.width * 0.75;
-        var height = viewport.height * 0.75;
+        var width = baseVp.width;
+        var height = baseVp.height;
         var orientation = width > height ? 'landscape' : 'portrait';
 
         if (!encryptedDoc) {
@@ -5108,20 +5269,37 @@
     var pdf = await window.pdfjsLib.getDocument({ data: buffer }).promise;
     var totalPages = Math.min(pdf.numPages, MAX_PDF_PAGES);
     var results = [];
+    var baseName = getFileStem(file.name, 'dokumen');
 
-    for (var i = 1; i <= totalPages; i++) {
-      updateProgress(((i / totalPages) * 100), 'Render Halaman ' + i);
-      var page = await pdf.getPage(i);
-      var viewport = page.getViewport({ scale: 2.0 }); 
-      var canvas = document.createElement('canvas'); var ctx = canvas.getContext('2d', { alpha: false });
-      canvas.width = viewport.width; canvas.height = viewport.height;
+    try {
+      for (var i = 1; i <= totalPages; i++) {
+        updateProgress(((i / totalPages) * 100), 'Render Halaman ' + i);
+        var page = await pdf.getPage(i);
+        var baseVp = page.getViewport({ scale: 1 });
+        var safeScale = Math.min(
+          2.0,
+          2600 / Math.max(1, baseVp.width, baseVp.height),
+          Math.sqrt(6000000 / Math.max(1, baseVp.width * baseVp.height))
+        );
+        var viewport = page.getViewport({ scale: safeScale });
+        var canvas = document.createElement('canvas');
+        var ctx = canvas.getContext('2d', { alpha: false });
+        if (!ctx) throw new Error('Browser tidak dapat membuat kanvas untuk gambar PDF.');
+        canvas.width = Math.max(1, Math.ceil(viewport.width));
+        canvas.height = Math.max(1, Math.ceil(viewport.height));
 
-      if (extension === 'jpg') { ctx.fillStyle = '#FFFFFF'; ctx.fillRect(0, 0, canvas.width, canvas.height); }
-      await page.render({ canvasContext: ctx, viewport: viewport }).promise;
+        if (extension === 'jpg') { ctx.fillStyle = '#FFFFFF'; ctx.fillRect(0, 0, canvas.width, canvas.height); }
+        await page.render({ canvasContext: ctx, viewport: viewport }).promise;
 
-      var blob = await new Promise(function (resolve) { canvas.toBlob(resolve, mimeType, quality); });
-      var baseName = file.name.substring(0, file.name.lastIndexOf('.'));
-      results.push({ blob: blob, filename: baseName + '_Hal' + i + '.' + extension, sourceName: file.name + ' (Hal ' + i + ')' });
+        var blob = await new Promise(function (resolve) { canvas.toBlob(resolve, mimeType, quality); });
+        canvas.width = 0;
+        canvas.height = 0;
+        page.cleanup();
+        if (!blob) throw new Error('Gagal mengekspor gambar halaman ' + i + '.');
+        results.push({ blob: blob, filename: baseName + '_Hal' + i + '.' + extension, sourceName: file.name + ' (Hal ' + i + ')' });
+      }
+    } finally {
+      try { await pdf.destroy(); } catch (e) {}
     }
     return results;
   }
@@ -5972,16 +6150,34 @@
     return new Promise(function (resolve, reject) {
       if (!window.AudioContext && !window.webkitAudioContext) return reject(new Error('Browser tidak mendukung Web Audio API.'));
       var audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      var closed = false;
+      function closeCtx() {
+        if (closed) return;
+        closed = true;
+        try { audioCtx.close(); } catch (e) {}
+      }
       var reader = new FileReader();
 
       reader.onload = function () {
         audioCtx.decodeAudioData(reader.result, function (buffer) {
-          var wavBlob = audioBufferToWav(buffer);
-          var baseName = file.name.substring(0, file.name.lastIndexOf('.')) || 'audio';
-          resolve({ blob: wavBlob, filename: baseName + '_studio.wav', sourceName: file.name });
-        }, function (e) { reject(new Error('Gagal mendekode audio dari video.')); });
+          try {
+            var wavBlob = audioBufferToWav(buffer);
+            var baseName = getFileStem(file.name, 'audio');
+            closeCtx();
+            resolve({ blob: wavBlob, filename: baseName + '_studio.wav', sourceName: file.name });
+          } catch (err) {
+            closeCtx();
+            reject(new Error('Gagal memproses audio dari video.'));
+          }
+        }, function () {
+          closeCtx();
+          reject(new Error('Gagal mendekode audio dari video.'));
+        });
       };
-      reader.onerror = function () { reject(new Error('Gagal membaca file video.')); };
+      reader.onerror = function () {
+        closeCtx();
+        reject(new Error('Gagal membaca file video.'));
+      };
       reader.readAsArrayBuffer(file);
     });
   }
@@ -5989,9 +6185,24 @@
   async function cropVideo(file, cropX, cropY, cropWidth, cropHeight, videoBitrate) {
     return new Promise(function (resolve, reject) {
       var video = document.createElement('video');
-      video.src = URL.createObjectURL(file);
+      var objectUrl = URL.createObjectURL(file);
+      video.src = objectUrl;
       video.muted = true;
       video.playsInline = true;
+
+      var stream = null;
+      var canvas = null;
+      function cleanupResources() {
+        if (stream) {
+          try { stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
+          stream = null;
+        }
+        if (canvas) {
+          canvas.width = 0;
+          canvas.height = 0;
+        }
+        try { URL.revokeObjectURL(objectUrl); } catch (e) {}
+      }
 
       video.onloadedmetadata = function () {
         var startX = Math.max(0, cropX || 0);
@@ -6000,21 +6211,25 @@
         var targetH = Math.min(cropHeight || video.videoHeight, video.videoHeight - startY);
 
         if (targetW <= 0 || targetH <= 0) {
-          URL.revokeObjectURL(video.src);
+          cleanupResources();
           return reject(new Error('Ukuran pangkas tidak valid atau melebihi resolusi video.'));
         }
 
-        var canvas = document.createElement('canvas');
+        canvas = document.createElement('canvas');
         canvas.width = targetW;
         canvas.height = targetH;
         var ctx = canvas.getContext('2d');
+        if (!ctx) {
+          cleanupResources();
+          return reject(new Error('Browser tidak dapat membuat kanvas untuk video.'));
+        }
 
-        var stream = canvas.captureStream(30);
-        
+        stream = canvas.captureStream(30);
+
         var recorderOptions = { mimeType: 'video/webm' };
         if (videoBitrate) recorderOptions.videoBitsPerSecond = videoBitrate;
 
-        if (!MediaRecorder.isTypeSupported('video/webm')) {
+        if (typeof MediaRecorder !== 'undefined' && !MediaRecorder.isTypeSupported('video/webm')) {
           recorderOptions = { mimeType: 'video/mp4' };
           if (videoBitrate) recorderOptions.videoBitsPerSecond = videoBitrate;
         }
@@ -6031,11 +6246,16 @@
           if (e.data && e.data.size > 0) chunks.push(e.data);
         };
 
+        mediaRecorder.onerror = function () {
+          cleanupResources();
+          reject(new Error('Gagal merekam hasil pemangkasan video.'));
+        };
+
         mediaRecorder.onstop = function () {
           var blob = new Blob(chunks, { type: mediaRecorder.mimeType || 'video/webm' });
-          var ext = (mediaRecorder.mimeType && mediaRecorder.mimeType.includes('mp4')) ? '.mp4' : '.webm';
-          var baseName = file.name.substring(0, file.name.lastIndexOf('.'));
-          URL.revokeObjectURL(video.src);
+          var ext = (mediaRecorder.mimeType && mediaRecorder.mimeType.indexOf('mp4') !== -1) ? '.mp4' : '.webm';
+          var baseName = getFileStem(file.name, 'video');
+          cleanupResources();
           resolve({
             blob: blob,
             filename: baseName + '_cropped' + ext,
@@ -6057,13 +6277,13 @@
 
           renderFrame();
         }).catch(function (err) {
-          URL.revokeObjectURL(video.src);
+          cleanupResources();
           reject(err);
         });
       };
 
       video.onerror = function () {
-        URL.revokeObjectURL(video.src);
+        cleanupResources();
         reject(new Error('Gagal memuat file video. Format mungkin tidak didukung.'));
       };
     });
@@ -6584,6 +6804,9 @@
           var zipEntry = ze.zipInstance.file(entry.rawKey);
           if (!zipEntry) throw new Error('File tidak ditemukan di ZIP.');
           var rawBlob = await zipEntry.async('blob');
+          if (rawBlob.size > MAX_ZIP_UNCOMPRESSED_CLIENT) {
+            throw new Error('Ukuran file hasil ekstrak melebihi batas aman 250 MB di browser.');
+          }
           var inferredType = inferMimeTypeFromFilenameEs5(entry.filename, rawBlob.type);
           var typedBlob = new Blob([rawBlob], { type: inferredType });
           downloadBlob(typedBlob, entry.filename);
