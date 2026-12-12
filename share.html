@@ -13,7 +13,7 @@
   <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css">
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="/_aistudio-iframe.js?v=659ba4cc"></script></head>
+<script src="/_aistudio-iframe.js?v=b4dec409"></script></head>
 <body class="share-page">
   <div class="app-background" aria-hidden="true"><span></span><span></span><span></span></div>
   <main class="public-share-card" id="share-page-content" aria-live="polite">
@@ -39,12 +39,12 @@
       loadSharedFile(shortCode);
 
       function isSafeStorageUrl(rawUrl) {
-        if (typeof rawUrl !== 'string' || !rawUrl) return false;
+        if (typeof rawUrl !== 'string' || !rawUrl || rawUrl.indexOf('..') !== -1) return false;
         try {
           var parsed = new URL(rawUrl);
-          if (parsed.protocol !== 'https:') return false;
+          if (parsed.protocol !== 'https:' || parsed.search || parsed.hash) return false;
           var normalized = parsed.origin + parsed.pathname;
-          return normalized.indexOf(ALLOWED_STORAGE_PREFIX) === 0;
+          return normalized.indexOf(ALLOWED_STORAGE_PREFIX) === 0 && normalized.length > ALLOWED_STORAGE_PREFIX.length;
         } catch (e) {
           return false;
         }
@@ -74,7 +74,8 @@
             if (response.error.code === 'PGRST116') { renderUnavailable(); return; }
             throw response.error;
           }
-          if (!response.data || new Date(response.data.expires_at).getTime() <= Date.now()) {
+          var expMs = response.data && response.data.expires_at ? new Date(response.data.expires_at).getTime() : NaN;
+          if (!response.data || !isFinite(expMs) || expMs <= Date.now()) {
             renderUnavailable();
             return;
           }
