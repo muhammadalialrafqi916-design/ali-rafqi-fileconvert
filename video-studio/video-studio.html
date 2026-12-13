@@ -39,9 +39,6 @@
           <span class="studio-mark">AD</span>
           <span>alidev<br>Video Studio</span>
         </a>
-        <label class="vs-project-title-wrap" aria-label="Judul proyek video">
-          <input id="project-title-input" type="text" maxlength="60" value="Proyek Video Baru" aria-label="Nama proyek">
-        </label>
       </div>
 
       <div class="vs-header-center">
@@ -66,7 +63,6 @@
           <button class="vs-tab" type="button" role="tab" aria-selected="false" data-tab="audio">Audio</button>
           <button class="vs-tab" type="button" role="tab" aria-selected="false" data-tab="speed">Kecepatan</button>
           <button class="vs-tab" type="button" role="tab" aria-selected="false" data-tab="effects">Efek &amp; Teks</button>
-          <button class="vs-tab" type="button" role="tab" aria-selected="false" data-tab="export">Kompres &amp; MP3</button>
         </div>
 
         <div class="vs-panel-body">
@@ -326,79 +322,6 @@
               </div>
             </div>
           </div>
-
-          <!-- TAB 6: KOMPRES TANPA KOMPRES AUDIO & EKSPOR MP3 -->
-          <div class="vs-tab-panel" id="tab-export" role="tabpanel" hidden>
-            <div class="vs-panel-head">
-              <h2>Kompres Video &amp; Ekstrak MP3</h2>
-              <p>Perkecil ukuran video tanpa mengorbankan kejernihan suara, atau simpan langsung sebagai audio MP3.</p>
-            </div>
-
-            <div class="vs-export-card">
-              <h3>Ekspor &amp; Kompres Video</h3>
-              <label class="vs-field">
-                <span>Preset Kompresi Gambar Video</span>
-                <select id="compression-preset-select">
-                  <option value="high">Kualitas Tinggi (4 Mbps video · 1080p)</option>
-                  <option value="balanced" selected>Seimbang (1.8 Mbps video · 720p)</option>
-                  <option value="compact">Hemat Ukuran (900 kbps video · 720p)</option>
-                  <option value="tiny">Super Ringan (450 kbps video · 480p)</option>
-                </select>
-              </label>
-
-              <label class="vs-checkbox">
-                <input id="preserve-audio-quality-toggle" type="checkbox" checked>
-                <span>Kunci Audio Jernih (256 kbps — suara tidak ikut terkompres)</span>
-              </label>
-
-              <div class="vs-bitrate-readout" id="bitrate-readout">
-                <span>Video: 1.8 Mbps (720p)</span>
-                <span aria-hidden="true">·</span>
-                <span>Audio: 256 kbps jernih</span>
-              </div>
-
-              <button class="vs-primary-btn vs-btn-full" id="btn-render-video" type="button">Render &amp; Unduh Video</button>
-            </div>
-
-            <div class="vs-export-card">
-              <h3>Video ke Suara MP3</h3>
-              <p class="vs-card-note">Ekstrak suara video atau gabungan suara + musik menjadi file MP3 murni di perangkat.</p>
-              <div class="vs-grid-2">
-                <label class="vs-field">
-                  <span>Kualitas MP3</span>
-                  <select id="mp3-bitrate-select">
-                    <option value="128">128 kbps (Ringan)</option>
-                    <option value="192" selected>192 kbps (Standar Jernih)</option>
-                    <option value="320">320 kbps (Studio Maksimal)</option>
-                  </select>
-                </label>
-                <label class="vs-field">
-                  <span>Sumber Audio</span>
-                  <select id="mp3-source-select">
-                    <option value="timeline">Seluruh Timeline (Klip + Musik)</option>
-                    <option value="selected">Klip Video Terpilih Saja</option>
-                  </select>
-                </label>
-              </div>
-              <button class="vs-soft-btn vs-btn-full" id="btn-export-mp3" type="button">Ekstrak &amp; Unduh MP3</button>
-            </div>
-
-            <div class="vs-progress-box" id="export-progress-box" hidden>
-              <div class="vs-progress-meta">
-                <span id="export-progress-label">Memproses...</span>
-                <span class="vs-mono" id="export-progress-pct">0%</span>
-              </div>
-              <div class="vs-progress-track"><i id="export-progress-bar"></i></div>
-            </div>
-
-            <div class="vs-download-result" id="export-result-box" hidden>
-              <div class="vs-result-info">
-                <strong id="export-result-name">hasil-video.webm</strong>
-                <span class="vs-mono" id="export-result-size">0 KB</span>
-              </div>
-              <a class="vs-primary-btn vs-btn-sm" id="export-download-link" download="alidev-video.webm">Unduh Ulang</a>
-            </div>
-          </div>
         </div>
       </section>
 
@@ -446,16 +369,16 @@
 
       <div class="vs-timeline-scroll" id="timeline-scroll">
         <div class="vs-timeline-grid" id="timeline-grid">
-          <div class="vs-track-headers">
+          <div class="vs-track-headers" id="track-headers" data-track-order="video,audio">
             <div class="vs-ruler-corner">WAKTU</div>
-            <div class="vs-track-label">Video 1</div>
-            <div class="vs-track-label">Audio 1</div>
+            <div class="vs-track-label" data-track="video" id="track-label-video">Video 1</div>
+            <div class="vs-track-label" data-track="audio" id="track-label-audio">Audio 1</div>
           </div>
 
-          <div class="vs-tracks-canvas" id="tracks-canvas">
+          <div class="vs-tracks-canvas" id="tracks-canvas" data-track-order="video,audio">
             <div class="vs-ruler" id="timeline-ruler" role="slider" aria-label="Scrubber waktu video" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0"></div>
-            <div class="vs-track-lane" id="video-track-lane" data-testid="video-track-lane"></div>
-            <div class="vs-track-lane" id="audio-track-lane" data-testid="audio-track-lane"></div>
+            <div class="vs-track-lane" id="video-track-lane" data-track="video" data-testid="video-track-lane"></div>
+            <div class="vs-track-lane" id="audio-track-lane" data-track="audio" data-testid="audio-track-lane"></div>
             <div class="vs-playhead" id="timeline-playhead">
               <button class="vs-playhead-cap" id="playhead-drag-cap" type="button" aria-label="Geser jarum playhead" title="Geser jarum playhead"></button>
               <div class="vs-playhead-badge" id="playhead-time-badge">00:00.0</div>
@@ -465,6 +388,116 @@
         </div>
       </div>
     </section>
+  </div>
+
+  <!-- EXPORT POPUP MODALS -->
+  <div class="vs-modal-backdrop" id="export-modal-backdrop" hidden>
+    <div class="vs-modal-card" id="modal-export-video" role="dialog" aria-modal="true" aria-labelledby="modal-video-title" hidden>
+      <div class="vs-modal-head">
+        <div>
+          <h2 id="modal-video-title">Ekspor &amp; Kompres Video</h2>
+          <p>Pilih kualitas gambar video sambil menjaga kejernihan suara saat diproses lokal.</p>
+        </div>
+        <button class="vs-modal-close" id="btn-close-video-modal" type="button" aria-label="Tutup jendela ekspor video">×</button>
+      </div>
+
+      <div class="vs-modal-body">
+        <div class="vs-modal-summary" id="video-modal-meta">16:9 · 1280×720 · 0 klip</div>
+
+        <label class="vs-field">
+          <span>Preset Kompresi Gambar Video</span>
+          <select id="compression-preset-select">
+            <option value="high">Kualitas Tinggi (4 Mbps video · 1080p)</option>
+            <option value="balanced" selected>Seimbang (1.8 Mbps video · 720p)</option>
+            <option value="compact">Hemat Ukuran (900 kbps video · 720p)</option>
+            <option value="tiny">Super Ringan (450 kbps video · 480p)</option>
+          </select>
+        </label>
+
+        <label class="vs-checkbox vs-modal-check">
+          <input id="preserve-audio-quality-toggle" type="checkbox" checked>
+          <span>Kunci Audio Jernih (256 kbps — suara tidak ikut terkompres)</span>
+        </label>
+
+        <div class="vs-bitrate-readout vs-modal-spec" id="bitrate-readout">
+          Video: 1.8 Mbps · 720p · Audio: 256 kbps jernih
+        </div>
+
+        <div class="vs-progress-box" id="video-export-progress-box" hidden>
+          <div class="vs-progress-meta">
+            <span id="video-export-progress-label">Memproses...</span>
+            <span class="vs-mono" id="video-export-progress-pct">0%</span>
+          </div>
+          <div class="vs-progress-track"><i id="video-export-progress-bar"></i></div>
+        </div>
+
+        <div class="vs-download-result" id="video-export-result-box" hidden>
+          <div class="vs-result-info">
+            <strong id="video-export-result-name">hasil-video.webm</strong>
+            <span class="vs-mono" id="video-export-result-size">0 KB</span>
+          </div>
+          <a class="vs-primary-btn vs-btn-sm" id="video-export-download-link" download="alidev-video.webm">Unduh Ulang</a>
+        </div>
+      </div>
+
+      <div class="vs-modal-foot">
+        <button class="vs-soft-btn" id="btn-cancel-video-modal" type="button">Tutup</button>
+        <button class="vs-primary-btn" id="btn-render-video" type="button">Render &amp; Unduh Video</button>
+      </div>
+    </div>
+
+    <div class="vs-modal-card" id="modal-export-mp3" role="dialog" aria-modal="true" aria-labelledby="modal-mp3-title" hidden>
+      <div class="vs-modal-head">
+        <div>
+          <h2 id="modal-mp3-title">Ekstrak Video ke Audio MP3</h2>
+          <p>Ekstrak suara video atau gabungan suara + musik menjadi file MP3 murni di perangkat.</p>
+        </div>
+        <button class="vs-modal-close" id="btn-close-mp3-modal" type="button" aria-label="Tutup jendela ekstrak MP3">×</button>
+      </div>
+
+      <div class="vs-modal-body">
+        <div class="vs-grid-2">
+          <label class="vs-field">
+            <span>Kualitas MP3</span>
+            <select id="mp3-bitrate-select">
+              <option value="128">128 kbps (Ringan)</option>
+              <option value="192" selected>192 kbps (Standar Jernih)</option>
+              <option value="320">320 kbps (Studio Maksimal)</option>
+            </select>
+          </label>
+          <label class="vs-field">
+            <span>Sumber Audio</span>
+            <select id="mp3-source-select">
+              <option value="timeline">Seluruh Timeline (Klip + Musik)</option>
+              <option value="selected">Klip Video Terpilih Saja</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="vs-modal-summary" id="mp3-modal-meta">Siap mengekstrak audio dari timeline aktif.</div>
+
+        <div class="vs-progress-box" id="mp3-export-progress-box" hidden>
+          <div class="vs-progress-meta">
+            <span id="mp3-export-progress-label">Memproses...</span>
+            <span class="vs-mono" id="mp3-export-progress-pct">0%</span>
+          </div>
+          <div class="vs-progress-track"><i id="mp3-export-progress-bar"></i></div>
+        </div>
+
+        <div class="vs-download-result" id="mp3-export-result-box" hidden>
+          <div class="vs-result-info">
+            <strong id="mp3-export-result-name">hasil-audio.mp3</strong>
+            <span class="vs-mono" id="mp3-export-result-size">0 KB</span>
+          </div>
+          <a class="vs-primary-btn vs-btn-sm" id="mp3-export-download-link" download="alidev-audio.mp3">Unduh Ulang</a>
+        </div>
+      </div>
+
+      <div class="vs-modal-foot">
+        <button class="vs-soft-btn" id="btn-cancel-mp3-modal" type="button">Tutup</button>
+        <button class="vs-primary-btn" id="btn-export-mp3" type="button">Ekstrak &amp; Unduh MP3</button>
+      </div>
+    </div>
   </div>
 
   <div class="vs-toast" id="vs-toast" role="status" aria-live="polite" hidden></div>
