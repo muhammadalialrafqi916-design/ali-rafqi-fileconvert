@@ -109,21 +109,6 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
 body.dark-theme .studio-mark {
   box-shadow: 3px 3px 0 #392f7e;
 }
-.vs-project-title-wrap input {
-  width: min(210px, 24vw);
-  min-width: 120px;
-  padding: 0.42rem 0.65rem;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--paper);
-  color: var(--ink);
-  font-size: 0.8rem;
-  font-weight: 700;
-}
-.vs-project-title-wrap input:focus {
-  outline: none;
-  border-color: var(--purple);
-}
 .vs-header-center {
   display: flex;
   align-items: center;
@@ -761,6 +746,9 @@ body.dark-theme .vs-bitrate-readout {
   border-right: 1px solid var(--line);
   background: var(--paper);
 }
+.vs-track-headers[data-track-order="audio,video"] {
+  grid-template-rows: 30px 60px 76px;
+}
 .vs-ruler-corner,
 .vs-track-label {
   display: flex;
@@ -783,6 +771,10 @@ body.dark-theme .vs-bitrate-readout {
   display: grid;
   grid-template-rows: 30px 76px 60px;
   min-width: 100%;
+  overflow: visible;
+}
+.vs-tracks-canvas[data-track-order="audio,video"] {
+  grid-template-rows: 30px 60px 76px;
 }
 .vs-ruler {
   position: relative;
@@ -808,6 +800,12 @@ body.dark-theme .vs-bitrate-readout {
   position: relative;
   border-bottom: 1px solid var(--line);
   background: var(--card);
+  overflow: visible;
+  transition: background 0.14s, box-shadow 0.14s;
+}
+.vs-track-lane.is-drop-target {
+  background: var(--purple-wash);
+  box-shadow: inset 0 0 0 2px var(--purple);
 }
 .vs-timeline-clip {
   position: absolute;
@@ -821,7 +819,6 @@ body.dark-theme .vs-bitrate-readout {
   background: var(--purple-wash);
   color: var(--ink);
   overflow: hidden;
-  cursor: pointer;
   user-select: none;
 }
 .vs-timeline-clip.is-image {
@@ -840,6 +837,12 @@ body.dark-theme .vs-timeline-clip.is-image {
   border-color: #14b8a6;
   box-shadow: 0 0 0 2px rgba(20, 184, 166, 0.35);
 }
+.vs-timeline-clip.is-dragging-layer,
+.vs-audio-block.is-dragging-layer {
+  z-index: 12;
+  box-shadow: 0 10px 24px rgba(17, 14, 43, 0.28);
+  opacity: 0.94;
+}
 .vs-layer-body {
   flex: 1 1 auto;
   min-width: 0;
@@ -847,6 +850,10 @@ body.dark-theme .vs-timeline-clip.is-image {
   align-content: space-between;
   padding: 0.32rem 0.4rem;
   text-align: left;
+  cursor: grab;
+}
+.vs-layer-body.is-grabbing {
+  cursor: grabbing;
 }
 .vs-layer-body strong {
   font-size: 0.7rem;
@@ -1018,7 +1025,7 @@ body.dark-theme .vs-timeline-clip.is-image {
   position: fixed;
   right: 1rem;
   bottom: 1rem;
-  z-index: 50;
+  z-index: 70;
   padding: 0.7rem 0.95rem;
   border: 1px solid var(--line);
   border-radius: 10px;
@@ -1027,6 +1034,97 @@ body.dark-theme .vs-timeline-clip.is-image {
   font-size: 0.76rem;
   font-weight: 700;
   box-shadow: 0 12px 28px rgba(17, 14, 43, 0.2);
+}
+
+/* Export & MP3 Popups */
+.vs-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 1.25rem;
+  background: rgba(14, 12, 26, 0.6);
+  backdrop-filter: blur(4px);
+}
+.vs-modal-card {
+  width: min(490px, 100%);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: 0 24px 60px rgba(10, 8, 24, 0.35);
+  overflow: hidden;
+}
+.vs-modal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1.1rem 1.25rem 0.95rem;
+  border-bottom: 1px solid var(--line);
+  background: var(--paper);
+}
+.vs-modal-head h2 {
+  margin: 0 0 0.2rem;
+  font-size: 1rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+.vs-modal-head p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.74rem;
+  line-height: 1.45;
+}
+.vs-modal-close {
+  flex-shrink: 0;
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--muted);
+  font-size: 1.15rem;
+  line-height: 1;
+}
+.vs-modal-close:hover:not(:disabled) {
+  border-color: var(--purple);
+  color: var(--ink);
+}
+.vs-modal-body {
+  display: grid;
+  gap: 0.85rem;
+  padding: 1.15rem 1.25rem;
+}
+.vs-modal-summary {
+  padding: 0.58rem 0.78rem;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--paper);
+  color: var(--ink-soft);
+  font-family: "DM Mono", monospace;
+  font-size: 0.72rem;
+}
+.vs-modal-check {
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--paper);
+}
+.vs-modal-spec {
+  padding: 0.25rem 0.1rem 0;
+}
+.vs-modal-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.6rem;
+  padding: 0.9rem 1.25rem;
+  border-top: 1px solid var(--line);
+  background: var(--paper);
 }
 
 .vs-mobile-block {
