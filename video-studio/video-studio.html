@@ -1,0 +1,474 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="AliDev Video Studio: editor video lokal di browser dengan 5 transisi halus, penggabung klip, pengatur kecepatan, penambah audio, kompresi video tanpa kompres audio, dan ekspor MP3.">
+  <meta name="theme-color" content="#171528">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <link rel="icon" type="image/svg+xml" href="../app-icon.svg">
+  <title>Video Studio — AliDev File Studio</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="video-studio.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js"></script>
+<script src="/_aistudio-iframe.js?v=b4dec409"></script></head>
+<body>
+  <noscript>
+    <div class="noscript">AliDev Video Studio membutuhkan JavaScript agar editor video dapat berjalan di browser.</div>
+  </noscript>
+
+  <section class="vs-mobile-block" id="vs-mobile-block" hidden aria-labelledby="vs-mobile-block-title">
+    <div class="vs-mobile-block-card">
+      <div class="studio-brand vs-mobile-brand">
+        <span class="studio-mark">AD</span>
+        <span>alidev<br>Video Studio</span>
+      </div>
+      <h1 id="vs-mobile-block-title">Video Studio Eksklusif untuk Desktop</h1>
+      <p>maaf yah bagi pengguna🙏, untuk mobile fitur ini ga tersedia karena batasan layar serta fitur2 yg akan memberatkan perangkat,, sementara gunain fitur yg ada dulu yahh😁😁.makaci...</p>
+      <a class="vs-primary-btn" href="../index.html">Kembali ke AliDev File Studio</a>
+    </div>
+  </section>
+
+  <div class="vs-app" id="vs-app" data-state="ready">
+    <!-- TOP HEADER: 3-zone clean studio bar matching AliDev branding -->
+    <header class="vs-header">
+      <div class="vs-brand-group">
+        <a class="studio-brand" href="../index.html" title="Kembali ke AliDev File Studio">
+          <span class="studio-mark">AD</span>
+          <span>alidev<br>Video Studio</span>
+        </a>
+        <label class="vs-project-title-wrap" aria-label="Judul proyek video">
+          <input id="project-title-input" type="text" maxlength="60" value="Proyek Video Baru" aria-label="Nama proyek">
+        </label>
+      </div>
+
+      <div class="vs-header-center">
+        <span class="vs-header-meta" id="header-resolution-meta">16:9 · 1280×720</span>
+        <span class="vs-meta-dot" aria-hidden="true">·</span>
+        <span class="vs-header-meta" id="header-clip-count">0 klip</span>
+      </div>
+
+      <div class="vs-header-actions">
+        <button class="vs-icon-btn" id="vs-theme-toggle" type="button" aria-label="Ubah tema terang atau gelap" title="Ubah tema">◐</button>
+        <button class="vs-soft-btn" id="btn-export-mp3-quick" type="button">Ekstrak MP3</button>
+        <button class="vs-primary-btn" id="btn-open-export" type="button">Ekspor Video</button>
+      </div>
+    </header>
+
+    <!-- UPPER WORKSPACE: Left Inspector + Right Theater Preview -->
+    <main class="vs-workspace">
+      <section class="vs-left-pane" aria-label="Pustaka media dan alat edit">
+        <div class="vs-dock-tabs" role="tablist" aria-label="Kategori alat edit video">
+          <button class="vs-tab is-active" type="button" role="tab" aria-selected="true" data-tab="media">Media</button>
+          <button class="vs-tab" type="button" role="tab" aria-selected="false" data-tab="transitions">Transisi</button>
+          <button class="vs-tab" type="button" role="tab" aria-selected="false" data-tab="audio">Audio</button>
+          <button class="vs-tab" type="button" role="tab" aria-selected="false" data-tab="speed">Kecepatan</button>
+          <button class="vs-tab" type="button" role="tab" aria-selected="false" data-tab="effects">Efek &amp; Teks</button>
+          <button class="vs-tab" type="button" role="tab" aria-selected="false" data-tab="export">Kompres &amp; MP3</button>
+        </div>
+
+        <div class="vs-panel-body">
+          <!-- TAB 1: MEDIA & KLIP -->
+          <div class="vs-tab-panel is-active" id="tab-media" role="tabpanel">
+            <div class="vs-panel-head">
+              <div>
+                <h2>Pustaka Klip Video</h2>
+                <p>Tambah beberapa video untuk digabung, dipotong, atau diatur urutannya. Semua diproses lokal di browser.</p>
+              </div>
+            </div>
+
+            <div class="vs-upload-box" id="video-drop-zone" aria-label="Area unggah klip video ke timeline">
+              <input id="studio-video-input" type="file" hidden multiple accept="video/mp4,video/webm,video/quicktime,video/x-matroska,.mp4,.webm,.mov,.m4v,.mkv">
+              <div class="vs-upload-actions">
+                <button class="vs-primary-btn vs-btn-sm" id="btn-add-video" type="button">+ Tambah Video</button>
+                <button class="vs-soft-btn vs-btn-sm" id="btn-add-audio-shortcut" type="button">+ Tambah Audio/MP3</button>
+              </div>
+              <small>Dukung MP4, WebM, MOV · Maks. 250 MB per klip</small>
+            </div>
+
+            <div class="vs-clip-list" id="media-bin-list" aria-live="polite"></div>
+
+            <div class="vs-clip-inspector" id="selected-clip-inspector" hidden>
+              <div class="vs-inspector-head">
+                <strong id="inspector-clip-name">Klip Terpilih</strong>
+                <span class="vs-mono" id="inspector-clip-dur">0.0 dtk</span>
+              </div>
+              <div class="vs-grid-2">
+                <label class="vs-field">
+                  <span>Potong Awal (<output id="trim-start-out">0.0s</output>)</span>
+                  <input id="clip-trim-start" type="range" min="0" max="10" step="0.1" value="0">
+                </label>
+                <label class="vs-field">
+                  <span>Potong Akhir (<output id="trim-end-out">0.0s</output>)</span>
+                  <input id="clip-trim-end" type="range" min="0.1" max="10" step="0.1" value="10">
+                </label>
+              </div>
+              <div class="vs-inline-actions">
+                <button class="vs-soft-btn vs-btn-xs" id="btn-clip-rotate" type="button">Putar 90°</button>
+                <button class="vs-soft-btn vs-btn-xs" id="btn-clip-flip" type="button">Balik Horizontal</button>
+                <button class="vs-soft-btn vs-btn-xs" id="btn-clip-duplicate" type="button">Duplikat</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 2: 5 TRANSISI HALUS -->
+          <div class="vs-tab-panel" id="tab-transitions" role="tabpanel" hidden>
+            <div class="vs-panel-head">
+              <h2>5 Transisi Perpindahan Halus</h2>
+              <p>Pilih gaya transisi keluar dari klip terpilih ke klip berikutnya agar sambungan video mulus.</p>
+            </div>
+
+            <div class="vs-notice" id="transition-clip-target">Pilih klip pertama atau tambahkan minimal 2 klip untuk menguji transisi antar klip.</div>
+
+            <div class="vs-transition-grid" id="transition-options-grid" role="radiogroup" aria-label="Pilihan transisi video">
+              <button class="vs-choice-card is-active" type="button" data-transition="crossfade">
+                <strong>1. Crossfade Halus</strong>
+                <small>Pudar menyatu lembut antar adegan</small>
+              </button>
+              <button class="vs-choice-card" type="button" data-transition="slide">
+                <strong>2. Geser Kiri (Slide)</strong>
+                <small>Klip baru mendorong klip lama secara mulus</small>
+              </button>
+              <button class="vs-choice-card" type="button" data-transition="zoom">
+                <strong>3. Zoom Halus</strong>
+                <small>Transisi pembesaran dinamis yang halus</small>
+              </button>
+              <button class="vs-choice-card" type="button" data-transition="wipe">
+                <strong>4. Tirai (Wipe)</strong>
+                <small>Sapuan tirai kiri ke kanan yang bersih</small>
+              </button>
+              <button class="vs-choice-card" type="button" data-transition="fade-black">
+                <strong>5. Redup Hitam</strong>
+                <small>Efek fade sinematik lewat gelap sesaat</small>
+              </button>
+            </div>
+
+            <div class="vs-control-group">
+              <label class="vs-field">
+                <span>Durasi Transisi (<output id="transition-dur-out">0.8 dtk</output>)</span>
+                <input id="transition-duration-range" type="range" min="0.2" max="1.8" step="0.1" value="0.8">
+              </label>
+              <div class="vs-inline-actions">
+                <button class="vs-soft-btn vs-btn-sm" id="btn-apply-transition-all" type="button">Terapkan ke Semua Sambungan</button>
+                <button class="vs-primary-btn vs-btn-sm" id="btn-preview-transition" type="button">Pratinjau Transisi</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 3: TAMBAH & CAMPUR AUDIO -->
+          <div class="vs-tab-panel" id="tab-audio" role="tabpanel" hidden>
+            <div class="vs-panel-head">
+              <h2>Pengelola Audio &amp; Musik Video</h2>
+              <p>Tambahkan lagu MP3/WAV ke video, atur volume suara asli klip, atau bisukan suara video asli sepenuhnya.</p>
+            </div>
+
+            <div class="vs-upload-box vs-upload-compact">
+              <input id="studio-audio-input" type="file" hidden accept="audio/mpeg,audio/wav,audio/ogg,audio/mp4,audio/aac,.mp3,.wav,.m4a,.aac,.ogg,.flac">
+              <div class="vs-upload-actions">
+                <button class="vs-primary-btn vs-btn-sm" id="btn-upload-audio" type="button">Pilih File Audio (MP3 / WAV)</button>
+                <button class="vs-danger-btn vs-btn-sm" id="btn-remove-audio" type="button" disabled>Hapus Musik</button>
+              </div>
+              <small id="audio-track-summary">Belum ada audio tambahan dimuat.</small>
+            </div>
+
+            <div class="vs-control-group">
+              <label class="vs-field">
+                <span>Volume Audio Tambahan (<output id="music-vol-out">100%</output>)</span>
+                <input id="music-volume-range" type="range" min="0" max="200" step="5" value="100">
+              </label>
+              <label class="vs-field">
+                <span>Mulai Musik di Detik (<output id="music-offset-out">0.0s</output>)</span>
+                <input id="music-offset-range" type="range" min="0" max="60" step="0.5" value="0">
+              </label>
+              <label class="vs-checkbox">
+                <input id="music-loop-toggle" type="checkbox" checked>
+                <span>Ulangi musik otomatis jika video lebih panjang</span>
+              </label>
+            </div>
+
+            <div class="vs-divider"></div>
+
+            <div class="vs-control-group">
+              <h3>Suara Asli Klip Video Terpilih</h3>
+              <label class="vs-checkbox">
+                <input id="clip-mute-toggle" type="checkbox">
+                <span>Bisukan suara asli klip video ini (Silent)</span>
+              </label>
+              <label class="vs-field">
+                <span>Volume Suara Asli Klip (<output id="clip-vol-out">100%</output>)</span>
+                <input id="clip-volume-range" type="range" min="0" max="200" step="5" value="100">
+              </label>
+              <button class="vs-soft-btn vs-btn-xs" id="btn-mute-all-clips" type="button">Bisukan Semua Suara Asli Video</button>
+            </div>
+          </div>
+
+          <!-- TAB 4: GERAK LAMBAT & CEPAT -->
+          <div class="vs-tab-panel" id="tab-speed" role="tabpanel" hidden>
+            <div class="vs-panel-head">
+              <h2>Gerak Lambat &amp; Cepat (Slow / Fast Motion)</h2>
+              <p>Ubah kecepatan video dari 0.25x (super lambat) hingga 3x (cepat). Mendukung video bersuara maupun tanpa suara.</p>
+            </div>
+
+            <div class="vs-speed-presets" id="speed-preset-buttons" role="group" aria-label="Preset kecepatan video">
+              <button class="vs-speed-pill" type="button" data-speed="0.25">0.25x</button>
+              <button class="vs-speed-pill" type="button" data-speed="0.5">0.5x</button>
+              <button class="vs-speed-pill" type="button" data-speed="0.75">0.75x</button>
+              <button class="vs-speed-pill is-active" type="button" data-speed="1">1x Normal</button>
+              <button class="vs-speed-pill" type="button" data-speed="1.25">1.25x</button>
+              <button class="vs-speed-pill" type="button" data-speed="1.5">1.5x</button>
+              <button class="vs-speed-pill" type="button" data-speed="2">2x</button>
+              <button class="vs-speed-pill" type="button" data-speed="3">3x</button>
+            </div>
+
+            <div class="vs-control-group">
+              <label class="vs-field">
+                <span>Kecepatan Kustom (<output id="speed-out">1.00x</output>)</span>
+                <input id="clip-speed-range" type="range" min="0.25" max="3" step="0.05" value="1">
+              </label>
+
+              <label class="vs-checkbox">
+                <input id="speed-keep-audio-toggle" type="checkbox" checked>
+                <span>Pertahankan audio klip saat dipercepat / diperlambat</span>
+              </label>
+
+              <label class="vs-checkbox">
+                <input id="speed-preserve-pitch-toggle" type="checkbox" checked>
+                <span>Jaga nada suara tetap natural (Preserve Pitch)</span>
+              </label>
+
+              <div class="vs-inline-actions">
+                <button class="vs-soft-btn vs-btn-sm" id="btn-apply-speed-all" type="button">Terapkan ke Semua Klip</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 5: FITUR POPULER (RASIO, FILTER, TEKS) -->
+          <div class="vs-tab-panel" id="tab-effects" role="tabpanel" hidden>
+            <div class="vs-panel-head">
+              <h2>Rasio Layar, Filter Warna &amp; Teks</h2>
+              <p>Fitur tambahan favorit kreator untuk mempercantik hasil video sebelum ekspor.</p>
+            </div>
+
+            <div class="vs-control-group">
+              <label class="vs-field">
+                <span>Rasio Aspek Kanvas Video</span>
+                <select id="aspect-ratio-select">
+                  <option value="16:9">16:9 — YouTube / Lanskap (1280×720)</option>
+                  <option value="9:16">9:16 — TikTok / Reels / Shorts</option>
+                  <option value="1:1">1:1 — Persegi Instagram</option>
+                  <option value="4:5">4:5 — Feed Potret</option>
+                </select>
+              </label>
+              <label class="vs-field">
+                <span>Penyesuaian Bingkai</span>
+                <select id="fit-mode-select">
+                  <option value="contain">Utuh tanpa terpotong (Contain)</option>
+                  <option value="cover">Penuhi layar penuh (Cover / Crop)</option>
+                </select>
+              </label>
+            </div>
+
+            <div class="vs-divider"></div>
+
+            <div class="vs-control-group">
+              <label class="vs-field">
+                <span>Preset Filter Warna</span>
+                <select id="filter-preset-select">
+                  <option value="none">Normal (Asli)</option>
+                  <option value="vivid">Cerah &amp; Tajam (Vivid)</option>
+                  <option value="warm">Hangat (Warm)</option>
+                  <option value="cinema">Sinematik (Cinema)</option>
+                  <option value="bw">Hitam Putih (B&amp;W)</option>
+                  <option value="vintage">Retro Klasik (Vintage)</option>
+                </select>
+              </label>
+              <div class="vs-grid-3">
+                <label class="vs-field">
+                  <span>Cerah (<output id="fx-bright-out">100%</output>)</span>
+                  <input id="fx-brightness" type="range" min="60" max="150" value="100">
+                </label>
+                <label class="vs-field">
+                  <span>Kontras (<output id="fx-contrast-out">100%</output>)</span>
+                  <input id="fx-contrast" type="range" min="60" max="160" value="100">
+                </label>
+                <label class="vs-field">
+                  <span>Saturasi (<output id="fx-saturate-out">100%</output>)</span>
+                  <input id="fx-saturate" type="range" min="0" max="180" value="100">
+                </label>
+              </div>
+            </div>
+
+            <div class="vs-divider"></div>
+
+            <div class="vs-control-group">
+              <label class="vs-field">
+                <span>Teks Overlay / Watermark di Video</span>
+                <input id="overlay-text-input" type="text" maxlength="80" placeholder="Contoh: AliDev Studio ·Vlog #1">
+              </label>
+              <div class="vs-grid-3">
+                <label class="vs-field">
+                  <span>Posisi Teks</span>
+                  <select id="overlay-pos-select">
+                    <option value="bottom">Bawah</option>
+                    <option value="center">Tengah</option>
+                    <option value="top">Atas</option>
+                  </select>
+                </label>
+                <label class="vs-field">
+                  <span>Ukuran (<output id="overlay-size-out">28px</output>)</span>
+                  <input id="overlay-size-range" type="range" min="16" max="56" value="28">
+                </label>
+                <label class="vs-field">
+                  <span>Warna Teks</span>
+                  <input id="overlay-color-input" type="color" value="#ffffff">
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 6: KOMPRES TANPA KOMPRES AUDIO & EKSPOR MP3 -->
+          <div class="vs-tab-panel" id="tab-export" role="tabpanel" hidden>
+            <div class="vs-panel-head">
+              <h2>Kompres Video &amp; Ekstrak MP3</h2>
+              <p>Perkecil ukuran video tanpa mengorbankan kejernihan suara, atau simpan langsung sebagai audio MP3.</p>
+            </div>
+
+            <div class="vs-export-card">
+              <h3>Ekspor &amp; Kompres Video</h3>
+              <label class="vs-field">
+                <span>Preset Kompresi Gambar Video</span>
+                <select id="compression-preset-select">
+                  <option value="high">Kualitas Tinggi (4 Mbps video · 1080p)</option>
+                  <option value="balanced" selected>Seimbang (1.8 Mbps video · 720p)</option>
+                  <option value="compact">Hemat Ukuran (900 kbps video · 720p)</option>
+                  <option value="tiny">Super Ringan (450 kbps video · 480p)</option>
+                </select>
+              </label>
+
+              <label class="vs-checkbox">
+                <input id="preserve-audio-quality-toggle" type="checkbox" checked>
+                <span>Kunci Audio Jernih (256 kbps — suara tidak ikut terkompres)</span>
+              </label>
+
+              <div class="vs-bitrate-readout" id="bitrate-readout">
+                <span>Video: 1.8 Mbps (720p)</span>
+                <span aria-hidden="true">·</span>
+                <span>Audio: 256 kbps jernih</span>
+              </div>
+
+              <button class="vs-primary-btn vs-btn-full" id="btn-render-video" type="button">Render &amp; Unduh Video</button>
+            </div>
+
+            <div class="vs-export-card">
+              <h3>Video ke Suara MP3</h3>
+              <p class="vs-card-note">Ekstrak suara video atau gabungan suara + musik menjadi file MP3 murni di perangkat.</p>
+              <div class="vs-grid-2">
+                <label class="vs-field">
+                  <span>Kualitas MP3</span>
+                  <select id="mp3-bitrate-select">
+                    <option value="128">128 kbps (Ringan)</option>
+                    <option value="192" selected>192 kbps (Standar Jernih)</option>
+                    <option value="320">320 kbps (Studio Maksimal)</option>
+                  </select>
+                </label>
+                <label class="vs-field">
+                  <span>Sumber Audio</span>
+                  <select id="mp3-source-select">
+                    <option value="timeline">Seluruh Timeline (Klip + Musik)</option>
+                    <option value="selected">Klip Video Terpilih Saja</option>
+                  </select>
+                </label>
+              </div>
+              <button class="vs-soft-btn vs-btn-full" id="btn-export-mp3" type="button">Ekstrak &amp; Unduh MP3</button>
+            </div>
+
+            <div class="vs-progress-box" id="export-progress-box" hidden>
+              <div class="vs-progress-meta">
+                <span id="export-progress-label">Memproses...</span>
+                <span class="vs-mono" id="export-progress-pct">0%</span>
+              </div>
+              <div class="vs-progress-track"><i id="export-progress-bar"></i></div>
+            </div>
+
+            <div class="vs-download-result" id="export-result-box" hidden>
+              <div class="vs-result-info">
+                <strong id="export-result-name">hasil-video.webm</strong>
+                <span class="vs-mono" id="export-result-size">0 KB</span>
+              </div>
+              <a class="vs-primary-btn vs-btn-sm" id="export-download-link" download="alidev-video.webm">Unduh Ulang</a>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- RIGHT COLUMN: LIVE PLAYER CANVAS -->
+      <section class="vs-preview-pane" aria-label="Pratinjau video">
+        <div class="vs-player-stage" id="player-stage">
+          <canvas id="preview-canvas" data-testid="video-preview-canvas" width="960" height="540"></canvas>
+          <div class="vs-empty-stage" id="empty-stage-overlay">
+            <div class="vs-empty-icon">▶</div>
+            <strong>Tambahkan Video untuk Mulai Mengedit</strong>
+            <p>Unggah 1 atau beberapa klip video di panel sebelah kiri, atur 5 transisi halus, kecepatan, atau musik MP3.</p>
+            <button class="vs-primary-btn vs-btn-sm" id="btn-empty-upload" type="button">Pilih File Video</button>
+          </div>
+        </div>
+
+        <div class="vs-transport-bar">
+          <span class="vs-timecode" id="timecode-current">00:00.0</span>
+          <div class="vs-transport-controls">
+            <button class="vs-transport-btn" id="btn-jump-start" type="button" aria-label="Lompat ke awal timeline" title="Ke awal">|◀</button>
+            <button class="vs-play-btn" id="btn-play-pause" type="button" aria-label="Putar atau jeda pratinjau">▶</button>
+            <button class="vs-transport-btn" id="btn-jump-end" type="button" aria-label="Lompat ke akhir timeline" title="Ke akhir">▶|</button>
+          </div>
+          <span class="vs-timecode" id="timecode-total">00:00.0</span>
+        </div>
+      </section>
+    </main>
+
+    <!-- BOTTOM MULTI-TRACK TIMELINE (Structural match to WeVideo screenshot) -->
+    <section class="vs-timeline-dock" aria-label="Timeline multi trek video dan audio">
+      <div class="vs-timeline-toolbar">
+        <div class="vs-timeline-tools-left">
+          <button class="vs-soft-btn vs-btn-xs" id="btn-split-clip" type="button" title="Pisah klip tepat di posisi playhead">✂ Pisah di Playhead</button>
+          <button class="vs-soft-btn vs-btn-xs" id="btn-move-left" type="button" title="Geser klip terpilih ke kiri">← Geser Kiri</button>
+          <button class="vs-soft-btn vs-btn-xs" id="btn-move-right" type="button" title="Geser klip terpilih ke kanan">Geser Kanan →</button>
+          <button class="vs-danger-btn vs-btn-xs" id="btn-delete-clip" type="button" title="Hapus klip terpilih">Hapus Klip</button>
+        </div>
+        <div class="vs-timeline-tools-right">
+          <span class="vs-status-msg" id="studio-status-msg" role="status" aria-live="polite">Siap mengedit secara lokal di browser.</span>
+          <label class="vs-zoom-wrap">
+            <span>Zoom</span>
+            <input id="timeline-zoom-range" type="range" min="30" max="160" value="90" aria-label="Zoom timeline">
+          </label>
+        </div>
+      </div>
+
+      <div class="vs-timeline-scroll" id="timeline-scroll">
+        <div class="vs-timeline-grid" id="timeline-grid">
+          <div class="vs-track-headers">
+            <div class="vs-ruler-corner">WAKTU</div>
+            <div class="vs-track-label">Video 1</div>
+            <div class="vs-track-label">Audio 1</div>
+          </div>
+
+          <div class="vs-tracks-canvas" id="tracks-canvas">
+            <div class="vs-ruler" id="timeline-ruler" role="slider" aria-label="Scrubber waktu video" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0"></div>
+            <div class="vs-track-lane" id="video-track-lane" data-testid="video-track-lane"></div>
+            <div class="vs-track-lane" id="audio-track-lane" data-testid="audio-track-lane"></div>
+            <div class="vs-playhead" id="timeline-playhead" aria-hidden="true">
+              <div class="vs-playhead-cap"></div>
+              <div class="vs-playhead-line"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <div class="vs-toast" id="vs-toast" role="status" aria-live="polite" hidden></div>
+
+  <script src="video-studio.js"></script>
+</body>
+</html>
