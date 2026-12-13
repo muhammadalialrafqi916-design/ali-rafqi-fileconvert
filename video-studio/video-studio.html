@@ -74,18 +74,20 @@
           <div class="vs-tab-panel is-active" id="tab-media" role="tabpanel">
             <div class="vs-panel-head">
               <div>
-                <h2>Pustaka Klip Video</h2>
-                <p>Tambah beberapa video untuk digabung, dipotong, atau diatur urutannya. Semua diproses lokal di browser.</p>
+                <h2>Pustaka Media (Video &amp; Gambar)</h2>
+                <p>Tambah video atau gambar untuk digabung, dipotong langsung dari tepi layer di timeline, atau diatur urutannya. Semua diproses lokal di browser.</p>
               </div>
             </div>
 
-            <div class="vs-upload-box" id="video-drop-zone" aria-label="Area unggah klip video ke timeline">
+            <div class="vs-upload-box" id="video-drop-zone" aria-label="Area unggah klip video dan gambar ke timeline">
               <input id="studio-video-input" type="file" hidden multiple accept="video/mp4,video/webm,video/quicktime,video/x-matroska,.mp4,.webm,.mov,.m4v,.mkv">
+              <input id="studio-image-input" type="file" hidden multiple accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp">
               <div class="vs-upload-actions">
                 <button class="vs-primary-btn vs-btn-sm" id="btn-add-video" type="button">+ Tambah Video</button>
-                <button class="vs-soft-btn vs-btn-sm" id="btn-add-audio-shortcut" type="button">+ Tambah Audio/MP3</button>
+                <button class="vs-soft-btn vs-btn-sm" id="btn-add-image" type="button">+ Tambah Gambar</button>
+                <button class="vs-soft-btn vs-btn-sm" id="btn-add-audio-shortcut" type="button">+ Audio/MP3</button>
               </div>
-              <small>Dukung MP4, WebM, MOV · Maks. 250 MB per klip</small>
+              <small>Dukung Video (MP4, WebM, MOV) &amp; Gambar (JPG, PNG, WEBP) · Maks. 250 MB</small>
             </div>
 
             <div class="vs-clip-list" id="media-bin-list" aria-live="polite"></div>
@@ -95,16 +97,11 @@
                 <strong id="inspector-clip-name">Klip Terpilih</strong>
                 <span class="vs-mono" id="inspector-clip-dur">0.0 dtk</span>
               </div>
-              <div class="vs-grid-2">
-                <label class="vs-field">
-                  <span>Potong Awal (<output id="trim-start-out">0.0s</output>)</span>
-                  <input id="clip-trim-start" type="range" min="0" max="10" step="0.1" value="0">
-                </label>
-                <label class="vs-field">
-                  <span>Potong Akhir (<output id="trim-end-out">0.0s</output>)</span>
-                  <input id="clip-trim-end" type="range" min="0.1" max="10" step="0.1" value="10">
-                </label>
+              <div class="vs-inspector-range" id="inspector-clip-range">
+                <span>Rentang Layer</span>
+                <strong class="vs-mono" id="inspector-clip-span">00:00.0 – 00:00.0</strong>
               </div>
+              <small class="vs-inspector-hint">Geser ujung kiri <strong>‹</strong> atau kanan <strong>›</strong> langsung pada layer di timeline untuk memotong atau memperpanjang durasi.</small>
               <div class="vs-inline-actions">
                 <button class="vs-soft-btn vs-btn-xs" id="btn-clip-rotate" type="button">Putar 90°</button>
                 <button class="vs-soft-btn vs-btn-xs" id="btn-clip-flip" type="button">Balik Horizontal</button>
@@ -192,6 +189,7 @@
 
             <div class="vs-control-group">
               <h3>Suara Asli Klip Video Terpilih</h3>
+              <div class="vs-notice" id="clip-audio-image-notice" hidden>Layer terpilih adalah gambar (tanpa trek suara asli).</div>
               <label class="vs-checkbox">
                 <input id="clip-mute-toggle" type="checkbox">
                 <span>Bisukan suara asli klip video ini (Silent)</span>
@@ -210,6 +208,7 @@
               <h2>Gerak Lambat &amp; Cepat (Slow / Fast Motion)</h2>
               <p>Ubah kecepatan video dari 0.25x (super lambat) hingga 3x (cepat). Mendukung video bersuara maupun tanpa suara.</p>
             </div>
+            <div class="vs-notice" id="clip-speed-image-notice" hidden>Layer terpilih adalah gambar diam. Geser ujung <strong>‹ ›</strong> langsung di layer timeline untuk memperpanjang atau memotong durasi tampilnya.</div>
 
             <div class="vs-speed-presets" id="speed-preset-buttons" role="group" aria-label="Preset kecepatan video">
               <button class="vs-speed-pill" type="button" data-speed="0.25">0.25x</button>
@@ -457,8 +456,9 @@
             <div class="vs-ruler" id="timeline-ruler" role="slider" aria-label="Scrubber waktu video" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0"></div>
             <div class="vs-track-lane" id="video-track-lane" data-testid="video-track-lane"></div>
             <div class="vs-track-lane" id="audio-track-lane" data-testid="audio-track-lane"></div>
-            <div class="vs-playhead" id="timeline-playhead" aria-hidden="true">
-              <div class="vs-playhead-cap"></div>
+            <div class="vs-playhead" id="timeline-playhead">
+              <button class="vs-playhead-cap" id="playhead-drag-cap" type="button" aria-label="Geser jarum playhead" title="Geser jarum playhead"></button>
+              <div class="vs-playhead-badge" id="playhead-time-badge">00:00.0</div>
               <div class="vs-playhead-line"></div>
             </div>
           </div>
