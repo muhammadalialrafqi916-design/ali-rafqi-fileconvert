@@ -125,7 +125,7 @@ h2 { margin-bottom: .7rem; font-size: clamp(1.65rem, 3vw, 2.25rem); }
 .tool-card:hover { transform: translateY(-3px); border-color: #bcb3f4; box-shadow: 0 10px 20px rgba(57,47,118,.07); }
 .tool-card.is-selected { border-color: var(--purple); background: var(--purple-wash); box-shadow: inset 0 0 0 1px rgba(101,83,232,.08); }
 .tool-icon { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 9px; font-size: 1.25rem; font-weight: 800; }
-.image-icon { color: #2c7690; background: #d9f7fb; }.pdf-icon { color: #b14352; background: #ffe4e8; }.merge-icon { color: #6348ae; background: #eae3ff; }.doc-icon { color: #9b6e16; background: #fff1cc; }.zip-icon { color: #1f6f5b; background: #dcf7ee; }.extract-icon { color: #944d15; background: #ffedd5; }
+.image-icon { color: #2c7690; background: #d9f7fb; }.pdf-icon { color: #b14352; background: #ffe4e8; }.merge-icon { color: #6348ae; background: #eae3ff; }.doc-icon { color: #9b6e16; background: #fff1cc; }.zip-icon { color: #1f6f5b; background: #dcf7ee; }.extract-icon { color: #944d15; background: #ffedd5; }.video-studio-icon { color: #4d3cc6; background: #e9e4ff; }
 .tool-card-copy { display: grid; gap: .3rem; }.tool-card-copy strong { font-size: .73rem; letter-spacing: -.025em; }.tool-card-copy small { color: var(--muted); font-size: .62rem; line-height: 1.35; }.tool-card > b { justify-self: end; margin-top: -.45rem; color: var(--purple); font-size: .96rem; }
 
 .workbench { min-width: 0; max-width: 100%; margin-top: 2.4rem; padding: clamp(1rem, 3vw, 1.6rem); border: 1px solid var(--line); border-radius: 20px; background: var(--card); box-shadow: 0 9px 22px rgba(38,31,77,.035); }
@@ -777,3 +777,8 @@ body.dark-theme { --ink: #f1eff8; --ink-soft: #d3cedf; --muted: #aaa5bb; --paper
   border-color: #464063;
 }
 
+@media (max-width: 900px), (hover: none) and (pointer: coarse) {
+  #video-studio-card {
+    display: none !important;
+  }
+}
