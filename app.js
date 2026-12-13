@@ -136,6 +136,8 @@
 
   document.addEventListener('DOMContentLoaded', function () {
     cacheElements();
+    updateVideoStudioCardVisibility();
+    window.addEventListener('resize', updateVideoStudioCardVisibility);
     initializeTheme();
     bindAuthEvents();
     bindStudioEvents();
@@ -144,6 +146,32 @@
     initializePwa();
     initializeApplication();
   });
+
+  function isDesktopVideoStudioSupported() {
+    var width = window.innerWidth || document.documentElement.clientWidth || 1280;
+    if (width < 900) return false;
+    var ua = String(navigator.userAgent || '');
+    var platform = String(navigator.platform || '');
+    var touch = Number(navigator.maxTouchPoints || 0);
+    if (/Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile|Tablet/i.test(ua)) {
+      return false;
+    }
+    if (/Mac/i.test(platform + ' ' + ua) && touch > 1) {
+      return false;
+    }
+    if (window.matchMedia && window.matchMedia('(hover: none) and (pointer: coarse)').matches) {
+      return false;
+    }
+    return true;
+  }
+
+  function updateVideoStudioCardVisibility() {
+    var card = document.getElementById('video-studio-card');
+    if (!card) return;
+    var supported = isDesktopVideoStudioSupported();
+    card.hidden = !supported;
+    card.setAttribute('aria-hidden', supported ? 'false' : 'true');
+  }
 
   function cacheElements() {
     [
@@ -268,7 +296,7 @@
       });
     }
 
-    document.querySelectorAll('.tool-card').forEach(function (button) {
+    document.querySelectorAll('.tool-card[data-tool]').forEach(function (button) {
       button.addEventListener('click', function () { selectTool(this.dataset.tool); });
     });
 
@@ -2599,7 +2627,7 @@
     state.selectedTool = toolName;
     var tool = tools[toolName];
 
-    document.querySelectorAll('.tool-card').forEach(function (btn) {
+    document.querySelectorAll('.tool-card[data-tool]').forEach(function (btn) {
       var isSelected = btn.dataset.tool === toolName;
       btn.classList.toggle('is-selected', isSelected);
       btn.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
