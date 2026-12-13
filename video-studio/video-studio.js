@@ -25,6 +25,8 @@
     clips: [],
     selectedClipId: null,
     music: null, // { name, file, objectUrl, duration, trimStart, trimEnd, audioBuffer, volume, offset, loop }
+    trackOrder: ['video', 'audio'], // ['video', 'audio'] or ['audio', 'video']
+    activeExportModal: null, // null | 'video' | 'mp3'
     currentTime: 0,
     totalDuration: 0,
     segments: [],
@@ -268,20 +270,116 @@
     };
   }
 
+  function getAppendStartTime(clips) {
+    if (!clips.length) return 0;
+    var last = clips[clips.length - 1];
+    var lastStart = Number.isFinite(last.startTime) ? last.startTime : 0;
+    var lastDur = getClipActiveDuration(last);
+    var nextTrans = clamp(last.transitionDuration, 0, Math.min(2, lastDur * 0.45));
+    return Math.max(0, lastStart + lastDur - nextTrans);
+  }
+
+  function resolveClipsAfterDrag(movedClipId) {
+    if (!state.clips.length) return;
+    var items = state.clips.map(function (clip, idx) {
+      return {
+        clip: clip,
+        idx: idx,
+        start: Math.max(0, Number.isFinite(clip.startTime) ? clip.startTime : 0),
+        active: getClipActiveDuration(clip)
+      };
+    });
+
+    items.sort(function (a, b) {
+      if (Math.abs(a.start - b.start) > 0.001) return a.start - b.start;
+      if (movedClipId && a.clip.id === movedClipId) return -1;
+      if (movedClipId && b.clip.id === movedClipId) return 1;
+      return a.idx - b.idx;
+    });
+
+    var minNextStart = 0;
+    var ordered = [];
+    for (var i = 0; i < items.length; i++) {
+      var entry = items[i];
+      var start = Math.max(minNextStart, entry.start);
+      entry.clip.startTime = start;
+      ordered.push(entry.clip);
+
+      var allowOverlap = 0;
+      if (i < items.length - 1) {
+        allowOverlap = Math.min(
+          clamp(entry.clip.transitionDuration, 0, 2),
+          entry.active * 0.45,
+          items[i + 1].active * 0.45
+        );
+      }
+      minNextStart = Math.max(0, start + entry.active - allowOverlap);
+    }
+    state.clips = ordered;
+  }
+
+  function renderTrackOrder() {
+    var orderStr = state.trackOrder.join(',');
+    var headers = $('track-headers');
+    var canvas = $('tracks-canvas');
+    if (headers) {
+      headers.setAttribute('data-track-order', orderStr);
+      var corner = headers.querySelector('.vs-ruler-corner');
+      var lblVideo = $('track-label-video');
+      var lblAudio = $('track-label-audio');
+      if (corner && lblVideo && lblAudio) {
+        headers.replaceChildren(
+          corner,
+          state.trackOrder[0] === 'video' ? lblVideo : lblAudio,
+          state.trackOrder[1] === 'video' ? lblVideo : lblAudio
+        );
+      }
+    }
+    if (canvas) {
+      canvas.setAttribute('data-track-order', orderStr);
+      var ruler = $('timeline-ruler');
+      var vLane = $('video-track-lane');
+      var aLane = $('audio-track-lane');
+      var playhead = $('timeline-playhead');
+      if (ruler && vLane && aLane && playhead) {
+        canvas.replaceChildren(
+          ruler,
+          state.trackOrder[0] === 'video' ? vLane : aLane,
+          state.trackOrder[1] === 'video' ? vLane : aLane,
+          playhead
+        );
+      }
+    }
+  }
+
   function recomputeTimeline() {
     var segments = [];
     var cursor = 0;
+    var maxEnd = 0;
 
     for (var i = 0; i < state.clips.length; i++) {
       var clip = state.clips[i];
       var activeDur = getClipActiveDuration(clip);
+      var start = Number.isFinite(clip.startTime) ? Math.max(0, clip.startTime) : cursor;
+      clip.startTime = start;
+      var end = start + activeDur;
+      if (end > maxEnd) maxEnd = end;
+
       var effTrans = 0;
       if (i < state.clips.length - 1) {
-        var nextDur = getClipActiveDuration(state.clips[i + 1]);
-        effTrans = Math.min(clamp(clip.transitionDuration, 0, 2), activeDur * 0.45, nextDur * 0.45);
+        var nextClip = state.clips[i + 1];
+        var nextDur = getClipActiveDuration(nextClip);
+        var maxAllowed = Math.min(clamp(clip.transitionDuration, 0, 2), activeDur * 0.45, nextDur * 0.45);
+        if (Number.isFinite(nextClip.startTime)) {
+          var gap = Math.max(0, nextClip.startTime) - end;
+          if (gap <= 0.02) {
+            effTrans = Math.min(maxAllowed, Math.max(0, -gap));
+          }
+        } else {
+          effTrans = maxAllowed;
+        }
       }
-      var start = cursor;
-      var end = start + activeDur;
+
       segments.push({
         clipIndex: i,
         clip: clip,
@@ -294,7 +392,7 @@
     }
 
     state.segments = segments;
-    state.totalDuration = segments.length ? segments[segments.length - 1].timelineEnd : 0;
+    state.totalDuration = maxEnd;
     state.currentTime = clamp(state.currentTime, 0, state.totalDuration);
 
     var headerCount = $('header-clip-count');
@@ -316,8 +414,10 @@
     }
 
     renderMediaBin();
+    renderTrackOrder();
     renderTimeline();
     updateInspectorUI();
+    refreshExportModalMeta();
   }
 
   function sampleTimelineAt(t) {
@@ -327,11 +427,16 @@
 
     for (var i = 0; i < segs.length; i++) {
       var seg = segs[i];
+      if (clampedT < seg.timelineStart - 0.0005) {
+        return null;
+      }
+
       var isLast = i === segs.length - 1;
       var overlap = seg.effectiveTransition;
       var transStart = seg.timelineEnd - overlap;
 
-      if (clampedT <= seg.timelineEnd || isLast) {
+      if (clampedT <= seg.timelineEnd + 0.0005 || isLast) {
+        if (clampedT > seg.timelineEnd + 0.0005) return null;
         var elapsed = clamp(clampedT - seg.timelineStart, 0, seg.activeDuration);
         var srcTime = clamp(seg.clip.trimStart + elapsed * seg.clip.speed, seg.clip.trimStart, seg.clip.trimEnd);
 
@@ -740,10 +845,8 @@
       }
 
       var sample = sampleTimelineAt(state.currentTime);
-      if (sample) {
-        syncPlayingVideos(sample);
-        renderSampleToCanvas($('preview-canvas'), sample);
-      }
+      syncPlayingVideos(sample);
+      renderSampleToCanvas($('preview-canvas'), sample);
       updateTimecodeAndPlayhead();
       state.rafId = requestAnimationFrame(step);
     }
@@ -752,8 +855,8 @@
   }
 
   function syncPlayingVideos(sample) {
-    var active = sample.clip;
-    var next = sample.inTransition ? sample.nextClip : null;
+    var active = sample ? sample.clip : null;
+    var next = sample && sample.inTransition ? sample.nextClip : null;
 
     state.clips.forEach(function (c) {
       if (c.kind === 'image' || !c.videoEl) return;
@@ -867,6 +970,7 @@
       }
       try {
         var clip = kind === 'image' ? await loadImageClip(file) : await loadVideoClip(file);
+        clip.startTime = getAppendStartTime(state.clips);
         state.clips.push(clip);
         state.selectedClipId = clip.id;
         added++;
@@ -1107,7 +1211,8 @@
     var startX = downEvt.clientX;
     var origTrimStart = clip.trimStart;
     var origTrimEnd = clip.trimEnd;
-    var origLeftPx = seg.timelineStart * pxPerSec;
+    var origTimelineStart = seg.timelineStart;
+    var origLeftPx = origTimelineStart * pxPerSec;
     var origVisualDur = Math.max(0.25, seg.activeDuration - seg.effectiveTransition);
     var origWidthPx = Math.max(44, origVisualDur * pxPerSec);
     var origRightPx = origLeftPx + origWidthPx;
@@ -1125,7 +1230,11 @@
       var deltaSrc = deltaTimelineSec * speed;
 
       if (edge === 'left') {
-        clip.trimStart = clamp(origTrimStart + deltaSrc, 0, Math.max(0, origTrimEnd - minSrcSpan));
+        var nextTrimStart = clamp(origTrimStart + deltaSrc, 0, Math.max(0, origTrimEnd - minSrcSpan));
+        var appliedTimelineShift = (nextTrimStart - origTrimStart) / speed;
+        clip.trimStart = nextTrimStart;
+        clip.startTime = Math.max(0, origTimelineStart + appliedTimelineShift);
+
         var newActive = getClipActiveDuration(clip);
         var newVisualDur = Math.max(0.25, newActive - seg.effectiveTransition);
         var newWidth = Math.max(44, newVisualDur * pxPerSec);
@@ -1178,6 +1287,7 @@
       window.removeEventListener('mouseup', onUp);
       if (handleEl) handleEl.classList.remove('is-active');
       dragOp = null;
+      resolveClipsAfterDrag(clip.id);
       recomputeTimeline();
       renderPreviewAt(state.currentTime);
     }
@@ -1187,8 +1297,85 @@
     window.addEventListener('mouseup', onUp);
   }
 
+  function startClipBodyDrag(downEvt, clip, seg, block, bodyEl) {
+    if (downEvt.button !== 0) return;
+    downEvt.preventDefault();
+    downEvt.stopPropagation();
+    if (state.playing) pausePlayback();
+
+    var pxPerSec = state.zoomPxPerSec;
+    var startX = downEvt.clientX;
+    var startY = downEvt.clientY;
+    var origStart = Number.isFinite(clip.startTime) ? clip.startTime : seg.timelineStart;
+    var draggingActive = false;
+    var wantsTrackSwap = false;
+    var audioLane = $('audio-track-lane');
+
+    function onMove(ev) {
+      var dx = ev.clientX - startX;
+      var dy = ev.clientY - startY;
+      if (!draggingActive) {
+        if (Math.hypot(dx, dy) < 4) return;
+        draggingActive = true;
+        dragOp = true;
+        selectClip(clip.id);
+        block.classList.add('is-dragging-layer');
+        bodyEl.classList.add('is-grabbing');
+      }
+
+      var nextStart = Math.max(0, origStart + dx / pxPerSec);
+      clip.startTime = nextStart;
+      block.style.left = (nextStart * pxPerSec).toFixed(1) + 'px';
+
+      var clampedDy = clamp(dy, -84, 84);
+      block.style.transform = 'translateY(' + clampedDy.toFixed(1) + 'px)';
+
+      if (audioLane) {
+        var aRect = audioLane.getBoundingClientRect();
+        wantsTrackSwap = ev.clientY >= aRect.top - 8 && ev.clientY <= aRect.bottom + 8;
+        audioLane.classList.toggle('is-drop-target', wantsTrackSwap);
+      }
+
+      setStatus(wantsTrackSwap
+        ? 'Lepas untuk menukar posisi trek Video 1 dengan Audio 1.'
+        : 'Posisi layer ' + clip.name + ': ' + formatTime(nextStart));
+    }
+
+    function onUp() {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+      if (audioLane) audioLane.classList.remove('is-drop-target');
+      block.classList.remove('is-dragging-layer');
+      bodyEl.classList.remove('is-grabbing');
+      block.style.transform = '';
+      dragOp = null;
+
+      if (!draggingActive) {
+        selectClip(clip.id);
+        if (state.currentTime < seg.timelineStart || state.currentTime > seg.timelineEnd) {
+          renderPreviewAt(seg.timelineStart + 0.01);
+        }
+        return;
+      }
+
+      block._suppressClickUntil = Date.now() + 180;
+      if (wantsTrackSwap) {
+        state.trackOrder = [state.trackOrder[1], state.trackOrder[0]];
+      }
+      resolveClipsAfterDrag(clip.id);
+      recomputeTimeline();
+      renderPreviewAt(state.currentTime);
+      if (wantsTrackSwap) {
+        setStatus('Posisi trek ditukar: ' + (state.trackOrder[0] === 'audio' ? 'Audio 1 di atas, Video 1 di bawah.' : 'Video 1 di atas, Audio 1 di bawah.'));
+      }
+    }
+
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  }
+
   function startAudioDrag(downEvt, mBlock, mode) {
-    if (!state.music) return;
+    if (!state.music || downEvt.button !== 0) return;
     downEvt.preventDefault();
     downEvt.stopPropagation();
     if (state.playing) pausePlayback();
@@ -1197,6 +1384,7 @@
     var win = getMusicPlayableWindow(music);
     var pxPerSec = state.zoomPxPerSec;
     var startX = downEvt.clientX;
+    var startY = downEvt.clientY;
     var origTrimStart = win.trimStart;
     var origTrimEnd = win.trimEnd;
     var origOffset = music.offset || 0;
@@ -1204,6 +1392,10 @@
     var subEl = mBlock.querySelector('.vs-audio-body small');
     var handleEl = mode === 'move' ? mBlock.querySelector('.vs-audio-body') : mBlock.querySelector('.vs-layer-handle.is-' + mode);
     if (handleEl) handleEl.classList.add(mode === 'move' ? 'is-grabbing' : 'is-active');
+    if (mode === 'move') mBlock.classList.add('is-dragging-layer');
+
+    var wantsTrackSwap = false;
+    var videoLane = $('video-track-lane');
 
     function syncOffsetSlider(val) {
       var r = $('music-offset-range');
@@ -1220,7 +1412,20 @@
         music.offset = Math.max(0, origOffset + deltaSec);
         mBlock.style.left = (music.offset * pxPerSec).toFixed(1) + 'px';
         syncOffsetSlider(music.offset);
-        setStatus('Posisi audio: ' + formatTime(music.offset));
+
+        var dy = ev.clientY - startY;
+        var clampedDy = clamp(dy, -84, 84);
+        mBlock.style.transform = 'translateY(' + clampedDy.toFixed(1) + 'px)';
+
+        if (videoLane) {
+          var vRect = videoLane.getBoundingClientRect();
+          wantsTrackSwap = ev.clientY >= vRect.top - 8 && ev.clientY <= vRect.bottom + 8;
+          videoLane.classList.toggle('is-drop-target', wantsTrackSwap);
+        }
+
+        setStatus(wantsTrackSwap
+          ? 'Lepas untuk menukar posisi trek Audio 1 dengan Video 1.'
+          : 'Posisi audio: ' + formatTime(music.offset));
       } else if (mode === 'left') {
         var nextStart = clamp(origTrimStart + deltaSec, 0, Math.max(0, origTrimEnd - 0.25));
         var appliedDelta = nextStart - origTrimStart;
@@ -1245,8 +1450,18 @@
     function onUp() {
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);
+      if (videoLane) videoLane.classList.remove('is-drop-target');
       if (handleEl) handleEl.classList.remove(mode === 'move' ? 'is-grabbing' : 'is-active');
+      mBlock.classList.remove('is-dragging-layer');
+      mBlock.style.transform = '';
       dragOp = null;
+
+      if (mode === 'move' && wantsTrackSwap) {
+        state.trackOrder = [state.trackOrder[1], state.trackOrder[0]];
+        renderTrackOrder();
+        setStatus('Posisi trek ditukar: ' + (state.trackOrder[0] === 'audio' ? 'Audio 1 di atas, Video 1 di bawah.' : 'Video 1 di atas, Audio 1 di bawah.'));
+      }
+
       var finalWin = getMusicPlayableWindow(music);
       if ($('audio-track-summary')) {
         $('audio-track-summary').textContent = music.name + ' (' + formatTime(finalWin.span) + ')';
@@ -1283,7 +1498,7 @@
       }
     }
 
-    // Video 1 Track (Video & Image layers with Alight Motion left/right trim handles)
+    // Video 1 Track (Video & Image layers with edge trim + 2D horizontal/vertical drag)
     var vLane = $('video-track-lane');
     if (vLane) {
       vLane.replaceChildren();
@@ -1316,6 +1531,7 @@
 
         var body = document.createElement('div');
         body.className = 'vs-layer-body';
+        body.title = 'Geser kanan/kiri untuk atur posisi atau atas/bawah untuk tukar baris trek';
         var title = document.createElement('strong');
         title.textContent = clip.name;
         var sub = document.createElement('small');
@@ -1324,6 +1540,9 @@
           : formatTime(seg.activeDuration) + ' · ' + clip.speed.toFixed(2) + 'x';
         body.appendChild(title);
         body.appendChild(sub);
+        body.addEventListener('mousedown', function (e) {
+          startClipBodyDrag(e, clip, seg, block, body);
+        });
 
         var rightHandle = document.createElement('button');
         rightHandle.type = 'button';
@@ -1348,6 +1567,7 @@
         }
         block.addEventListener('click', function (e) {
           e.stopPropagation();
+          if (block._suppressClickUntil && Date.now() < block._suppressClickUntil) return;
           handleSelectBlock();
         });
         block.addEventListener('keydown', function (e) {
@@ -1493,9 +1713,14 @@
     if ($('speed-preserve-pitch-toggle')) $('speed-preserve-pitch-toggle').disabled = !hasVideoClip;
     if ($('btn-apply-speed-all')) $('btn-apply-speed-all').disabled = !hasMulti || !hasVideoClip || isImg || busy;
 
+    if ($('btn-open-export')) $('btn-open-export').disabled = busy;
+    if ($('btn-export-mp3-quick')) $('btn-export-mp3-quick').disabled = busy;
     if ($('btn-render-video')) $('btn-render-video').disabled = !hasClips || busy;
     if ($('btn-export-mp3')) $('btn-export-mp3').disabled = (!hasVideoClip && !hasMusic) || busy;
-    if ($('btn-export-mp3-quick')) $('btn-export-mp3-quick').disabled = (!hasVideoClip && !hasMusic) || busy;
+    if ($('btn-close-video-modal')) $('btn-close-video-modal').disabled = busy;
+    if ($('btn-cancel-video-modal')) $('btn-cancel-video-modal').disabled = busy;
+    if ($('btn-close-mp3-modal')) $('btn-close-mp3-modal').disabled = busy;
+    if ($('btn-cancel-mp3-modal')) $('btn-cancel-mp3-modal').disabled = busy;
     var mp3Source = $('mp3-source-select');
     if (mp3Source) {
       var selOpt = mp3Source.querySelector('option[value="selected"]');
@@ -1629,9 +1854,19 @@
     if (idx === -1) return;
     var target = idx + dir;
     if (target < 0 || target >= state.clips.length) return;
-    var tmp = state.clips[idx];
-    state.clips[idx] = state.clips[target];
-    state.clips[target] = tmp;
+    var moving = state.clips[idx];
+    var other = state.clips[target];
+    var firstIdx = Math.min(idx, target);
+    var firstClip = firstIdx === idx ? other : moving;
+    var secondClip = firstIdx === idx ? moving : other;
+    var slotStart = Number.isFinite(state.clips[firstIdx].startTime) ? state.clips[firstIdx].startTime : 0;
+    firstClip.startTime = slotStart;
+    var firstDur = getClipActiveDuration(firstClip);
+    var trans = Math.min(clamp(firstClip.transitionDuration, 0, 2), firstDur * 0.45, getClipActiveDuration(secondClip) * 0.45);
+    secondClip.startTime = Math.max(0, slotStart + firstDur - trans);
+    state.clips[firstIdx] = firstClip;
+    state.clips[firstIdx + 1] = secondClip;
+    resolveClipsAfterDrag(moving.id);
     recomputeTimeline();
     renderPreviewAt(state.currentTime);
     setStatus('Urutan klip dipindahkan.');
@@ -1703,7 +1938,10 @@
       };
     }
     var idx = state.clips.indexOf(clip);
+    var baseStart = Number.isFinite(clip.startTime) ? clip.startTime : 0;
+    dup.startTime = baseStart + getClipActiveDuration(clip);
     state.clips.splice(idx + 1, 0, dup);
+    resolveClipsAfterDrag(dup.id);
     state.selectedClipId = dup.id;
     recomputeTimeline();
     await renderPreviewAt(state.currentTime);
@@ -1766,6 +2004,7 @@
         duration: clip.duration,
         trimStart: splitSrc,
         trimEnd: origEnd,
+        startTime: splitTimelineTime,
         speed: 1,
         muted: true,
         volume: 0,
@@ -1788,6 +2027,7 @@
         duration: clip.duration,
         trimStart: splitSrc,
         trimEnd: origEnd,
+        startTime: splitTimelineTime,
         speed: clip.speed,
         muted: clip.muted,
         volume: clip.volume,
@@ -1798,7 +2038,8 @@
       };
     }
 
-    // Left half ends strictly at splitSrc with 0 overlap so Part 2 begins at exact splitTimelineTime
+    // Left half keeps its startTime and ends strictly at splitSrc with 0 overlap so Part 2 begins at exact splitTimelineTime
+    clip.startTime = seg.timelineStart;
     clip.trimEnd = splitSrc;
     clip.transitionDuration = 0;
 
@@ -1810,31 +2051,94 @@
     setStatus('Layer dipotong tepat di ' + formatTime(splitTimelineTime) + '.');
   }
 
-  function setExportProgress(visible, label, pct) {
-    var box = $('export-progress-box');
-    if (box) box.hidden = !visible;
-    if (label) $('export-progress-label').textContent = label;
-    var safePct = clamp(Math.round(pct || 0), 0, 100);
-    $('export-progress-pct').textContent = safePct + '%';
-    $('export-progress-bar').style.width = safePct + '%';
+  function getDefaultExportSlug(fallback) {
+    var baseName = '';
+    if (state.clips.length && state.clips[0].name) {
+      baseName = state.clips[0].name;
+    } else if (state.music && state.music.name) {
+      baseName = state.music.name;
+    }
+    baseName = baseName.replace(/\.[^/.]+$/, '');
+    var clean = sanitizeText(baseName, 36).replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-|-$/g, '');
+    return clean || fallback;
   }
 
-  function showExportResult(blob, filename) {
+  function refreshExportModalMeta() {
+    var cfg = getCompressionConfig();
+    var dims = getCanvasDims(state.aspectRatio, cfg.maxHeight);
+    var vMeta = $('video-modal-meta');
+    if (vMeta) {
+      vMeta.textContent = state.aspectRatio + ' · ' + dims.width + '×' + dims.height + ' · ' + state.clips.length + ' klip · Durasi ' + formatTime(state.totalDuration);
+    }
+
+    var mMeta = $('mp3-modal-meta');
+    if (mMeta) {
+      var videoAudioClips = state.clips.filter(function (c) { return c.kind !== 'image' && !c.muted; }).length;
+      var parts = [];
+      if (videoAudioClips > 0) parts.push(videoAudioClips + ' klip bersuara');
+      if (state.music) parts.push('Audio 1: ' + state.music.name);
+      mMeta.textContent = parts.length
+        ? 'Sumber aktif: ' + parts.join(' + ') + ' · Total ' + formatTime(Math.max(state.totalDuration, state.music ? getMusicPlayableWindow(state.music).span + (state.music.offset || 0) : 0))
+        : 'Belum ada klip video bersuara atau musik Audio 1 yang aktif.';
+    }
+  }
+
+  function openExportModal(kind) {
+    if (state.playing) pausePlayback();
+    var backdrop = $('export-modal-backdrop');
+    var vModal = $('modal-export-video');
+    var mModal = $('modal-export-mp3');
+    if (!backdrop || !vModal || !mModal) return;
+
+    state.activeExportModal = kind;
+    refreshExportModalMeta();
+    updateBitrateReadout();
+    syncControlStates();
+
+    backdrop.hidden = false;
+    vModal.hidden = kind !== 'video';
+    mModal.hidden = kind !== 'mp3';
+  }
+
+  function closeExportModal(force) {
+    if (state.processing && !force) return;
+    var backdrop = $('export-modal-backdrop');
+    var vModal = $('modal-export-video');
+    var mModal = $('modal-export-mp3');
+    state.activeExportModal = null;
+    if (vModal) vModal.hidden = true;
+    if (mModal) mModal.hidden = true;
+    if (backdrop) backdrop.hidden = true;
+  }
+
+  function setExportProgress(kind, visible, label, pct) {
+    var prefix = kind === 'mp3' ? 'mp3-export-progress' : 'video-export-progress';
+    var box = $(prefix + '-box');
+    if (box) box.hidden = !visible;
+    if (label && $(prefix + '-label')) $(prefix + '-label').textContent = label;
+    var safePct = clamp(Math.round(pct || 0), 0, 100);
+    if ($(prefix + '-pct')) $(prefix + '-pct').textContent = safePct + '%';
+    if ($(prefix + '-bar')) $(prefix + '-bar').style.width = safePct + '%';
+  }
+
+  function showExportResult(kind, blob, filename) {
     if (state.lastExportUrl) {
       try { URL.revokeObjectURL(state.lastExportUrl); } catch (e) {}
     }
     var url = URL.createObjectURL(blob);
     state.lastExportUrl = url;
 
-    var resultBox = $('export-result-box');
-    resultBox.hidden = false;
-    $('export-result-name').textContent = filename;
-    $('export-result-size').textContent = formatBytes(blob.size);
-    var link = $('export-download-link');
-    link.href = url;
-    link.download = filename;
-    if (typeof resultBox.scrollIntoView === 'function') {
-      resultBox.scrollIntoView({ block: 'nearest' });
+    var prefix = kind === 'mp3' ? 'mp3-export' : 'video-export';
+    var resultBox = $(prefix + '-result-box');
+    if (resultBox) {
+      resultBox.hidden = false;
+      if ($(prefix + '-result-name')) $(prefix + '-result-name').textContent = filename;
+      if ($(prefix + '-result-size')) $(prefix + '-result-size').textContent = formatBytes(blob.size);
+      var link = $(prefix + '-download-link');
+      if (link) {
+        link.href = url;
+        link.download = filename;
+      }
     }
 
     // Auto-trigger clean browser download
@@ -1930,8 +2234,8 @@
     if (state.playing) pausePlayback();
     state.processing = true;
     syncControlStates();
-    activateTab('export');
-    setExportProgress(true, 'Menyiapkan ekstraksi audio MP3...', 10);
+    if (state.activeExportModal !== 'mp3') openExportModal('mp3');
+    setExportProgress('mp3', true, 'Menyiapkan ekstraksi audio MP3...', 10);
 
     try {
       var ctx = ensureAudioEngine();
@@ -1950,7 +2254,7 @@
       var offline = new OfflineCtx(2, frameCount, sampleRate);
       var hasAnyAudio = false;
 
-      setExportProgress(true, 'Menggabungkan trek audio...', 35);
+      setExportProgress('mp3', true, 'Menggabungkan trek audio...', 35);
 
       if (sourceMode === 'selected' && getSelectedClip()) {
         var sel = getSelectedClip();
@@ -2016,11 +2320,11 @@
         throw new Error('Tidak ada trek suara aktif pada video atau musik yang dipilih.');
       }
 
-      setExportProgress(true, 'Merender gelombang audio...', 65);
+      setExportProgress('mp3', true, 'Merender gelombang audio...', 65);
       var rendered = await offline.startRendering();
 
-      setExportProgress(true, 'Mengompresi ke MP3 (' + kbps + ' kbps)...', 85);
-      var projectSlug = sanitizeText($('project-title-input').value, 40).replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-|-$/g, '') || 'alidev-audio';
+      setExportProgress('mp3', true, 'Mengompresi ke MP3 (' + kbps + ' kbps)...', 85);
+      var projectSlug = getDefaultExportSlug('alidev-audio');
       var outBlob = encodeAudioBufferToMp3(rendered, kbps);
       var outName = projectSlug + '.mp3';
       if (!outBlob) {
@@ -2029,13 +2333,13 @@
         showToast('Encoder MP3 tidak tersedia offline; diekspor sebagai WAV jernih.');
       }
 
-      setExportProgress(true, 'Selesai!', 100);
-      showExportResult(outBlob, outName);
+      setExportProgress('mp3', true, 'Selesai!', 100);
+      showExportResult('mp3', outBlob, outName);
       setStatus('Audio berhasil diekspor: ' + outName);
     } catch (err) {
       showToast(err.message || 'Gagal mengekstrak audio.');
       setStatus('Gagal ekspor MP3: ' + (err.message || 'error'));
-      setExportProgress(false);
+      setExportProgress('mp3', false);
     } finally {
       state.processing = false;
       syncControlStates();
@@ -2056,8 +2360,8 @@
     if (state.playing) pausePlayback();
     state.processing = true;
     syncControlStates();
-    activateTab('export');
-    setExportProgress(true, 'Menyiapkan kanvas render & aliran audio...', 5);
+    if (state.activeExportModal !== 'video') openExportModal('video');
+    setExportProgress('video', true, 'Menyiapkan kanvas render & aliran audio...', 5);
 
     var cfg = getCompressionConfig();
     var dims = getCanvasDims(state.aspectRatio, cfg.maxHeight);
@@ -2167,17 +2471,15 @@
           var elapsed = (performance.now() - startWall) / 1000;
           if (elapsed >= state.totalDuration) {
             clearInterval(timerId);
-            setExportProgress(true, 'Menyelesaikan berkas video...', 98);
+            setExportProgress('video', true, 'Menyelesaikan berkas video...', 98);
             try { recorder.stop(); } catch (e) {}
             return;
           }
 
           var sample = sampleTimelineAt(elapsed);
-          if (sample) {
-            syncPlayingVideos(sample);
-            renderSampleToCanvas(exportCanvas, sample);
-            renderSampleToCanvas($('preview-canvas'), sample);
-          }
+          syncPlayingVideos(sample);
+          renderSampleToCanvas(exportCanvas, sample);
+          renderSampleToCanvas($('preview-canvas'), sample);
           if (canvasVideoTrack && typeof canvasVideoTrack.requestFrame === 'function') {
             try { canvasVideoTrack.requestFrame(); } catch (e) {}
           }
@@ -2185,21 +2487,21 @@
           updateTimecodeAndPlayhead();
 
           var pct = 10 + (elapsed / state.totalDuration) * 85;
-          setExportProgress(true, 'Merender video (' + formatTime(elapsed) + ' / ' + formatTime(state.totalDuration) + ')', pct);
+          setExportProgress('video', true, 'Merender video (' + formatTime(elapsed) + ' / ' + formatTime(state.totalDuration) + ')', pct);
         }, 33);
       });
 
       var ext = (exportBlob.type || '').indexOf('mp4') !== -1 ? 'mp4' : 'webm';
-      var slug = sanitizeText($('project-title-input').value, 40).replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-|-$/g, '') || 'alidev-video';
+      var slug = getDefaultExportSlug('alidev-video');
       var fileName = slug + '.' + ext;
 
-      setExportProgress(true, 'Selesai!', 100);
-      showExportResult(exportBlob, fileName);
+      setExportProgress('video', true, 'Selesai!', 100);
+      showExportResult('video', exportBlob, fileName);
       setStatus('Video selesai dirender (' + formatBytes(exportBlob.size) + ', audio ' + (cfg.audioBps / 1000) + ' kbps).');
     } catch (err) {
       showToast(err.message || 'Gagal merender video.');
       setStatus('Ekspor video gagal.');
-      setExportProgress(false);
+      setExportProgress('video', false);
     } finally {
       state.processing = false;
       syncControlStates();
@@ -2300,17 +2602,40 @@
     $('transition-duration-range').addEventListener('input', function () {
       var clip = getSelectedClip();
       if (!clip) return;
-      clip.transitionDuration = clamp(this.value, 0.2, 1.8);
+      var oldDur = clamp(clip.transitionDuration, 0, 2);
+      var newDur = clamp(this.value, 0.2, 1.8);
+      clip.transitionDuration = newDur;
+      var cIdx = state.clips.indexOf(clip);
+      if (cIdx !== -1 && cIdx < state.clips.length - 1) {
+        var nextClip = state.clips[cIdx + 1];
+        var clipEnd = (Number.isFinite(clip.startTime) ? clip.startTime : 0) + getClipActiveDuration(clip);
+        var nextStart = Number.isFinite(nextClip.startTime) ? nextClip.startTime : clipEnd;
+        var prevGap = clipEnd - nextStart;
+        if (Math.abs(prevGap - oldDur) <= 0.1 || nextStart <= clipEnd + 0.05) {
+          var maxAllow = Math.min(newDur, getClipActiveDuration(clip) * 0.45, getClipActiveDuration(nextClip) * 0.45);
+          nextClip.startTime = Math.max(0, clipEnd - maxAllow);
+        }
+      }
       recomputeTimeline();
       renderPreviewAt(state.currentTime);
     });
     $('btn-apply-transition-all').addEventListener('click', function () {
       var clip = getSelectedClip();
       if (!clip) return;
-      state.clips.forEach(function (c) {
+      for (var tIdx = 0; tIdx < state.clips.length; tIdx++) {
+        var c = state.clips[tIdx];
         c.transitionOut = clip.transitionOut;
         c.transitionDuration = clip.transitionDuration;
-      });
+        if (tIdx < state.clips.length - 1) {
+          var nextC = state.clips[tIdx + 1];
+          var endC = (Number.isFinite(c.startTime) ? c.startTime : 0) + getClipActiveDuration(c);
+          var nextS = Number.isFinite(nextC.startTime) ? nextC.startTime : endC;
+          if (nextS <= endC + 0.05) {
+            var allowAll = Math.min(clamp(c.transitionDuration, 0, 2), getClipActiveDuration(c) * 0.45, getClipActiveDuration(nextC) * 0.45);
+            nextC.startTime = Math.max(0, endC - allowAll);
+          }
+        }
+      }
       recomputeTimeline();
       showToast('Transisi diterapkan ke semua sambungan klip.');
     });
@@ -2370,6 +2695,7 @@
       var clip = getSelectedClip();
       if (!clip) return showToast('Tambahkan klip video terlebih dahulu.');
       clip.speed = clamp(spd, 0.25, 3);
+      resolveClipsAfterDrag(clip.id);
       recomputeTimeline();
       renderPreviewAt(state.currentTime);
     }
@@ -2391,6 +2717,7 @@
       var clip = getSelectedClip();
       if (!clip) return;
       state.clips.forEach(function (c) { c.speed = clip.speed; });
+      resolveClipsAfterDrag(clip.id);
       recomputeTimeline();
       showToast('Kecepatan ' + clip.speed.toFixed(2) + 'x diterapkan ke semua klip.');
     });
@@ -2442,19 +2769,29 @@
       renderPreviewAt(state.currentTime);
     });
 
-    // Compression & Export
+    // Compression & Export Modals
     $('compression-preset-select').addEventListener('change', function () {
       state.compressionPreset = this.value;
       updateBitrateReadout();
+      refreshExportModalMeta();
     });
     $('preserve-audio-quality-toggle').addEventListener('change', function () {
       state.preserveAudioQuality = Boolean(this.checked);
       updateBitrateReadout();
     });
     $('btn-render-video').addEventListener('click', renderAndExportVideo);
-    $('btn-open-export').addEventListener('click', function () { activateTab('export'); });
+    $('btn-open-export').addEventListener('click', function () { openExportModal('video'); });
     $('btn-export-mp3').addEventListener('click', exportAudioMp3);
-    $('btn-export-mp3-quick').addEventListener('click', exportAudioMp3);
+    $('btn-export-mp3-quick').addEventListener('click', function () { openExportModal('mp3'); });
+    if ($('btn-close-video-modal')) $('btn-close-video-modal').addEventListener('click', function () { closeExportModal(false); });
+    if ($('btn-cancel-video-modal')) $('btn-cancel-video-modal').addEventListener('click', function () { closeExportModal(false); });
+    if ($('btn-close-mp3-modal')) $('btn-close-mp3-modal').addEventListener('click', function () { closeExportModal(false); });
+    if ($('btn-cancel-mp3-modal')) $('btn-cancel-mp3-modal').addEventListener('click', function () { closeExportModal(false); });
+    if ($('export-modal-backdrop')) {
+      $('export-modal-backdrop').addEventListener('click', function (e) {
+        if (e.target === $('export-modal-backdrop')) closeExportModal(false);
+      });
+    }
 
     // Transport & Timeline
     $('btn-play-pause').addEventListener('click', togglePlayback);
@@ -2541,7 +2878,12 @@
     });
 
     window.addEventListener('keydown', function (e) {
-      if (state.processing) return;
+      if (e.key === 'Escape' && state.activeExportModal) {
+        e.preventDefault();
+        closeExportModal(false);
+        return;
+      }
+      if (state.processing || state.activeExportModal) return;
       var tag = e.target && e.target.tagName ? e.target.tagName.toLowerCase() : '';
       if (tag === 'input' || tag === 'textarea' || tag === 'select' || (e.target && e.target.isContentEditable)) {
         return;
