@@ -3,10 +3,14 @@
 
   var THEME_KEY = 'aliRafqiFileStudio.theme.v1';
   var MAX_VIDEO_BYTES = 250 * 1024 * 1024;
+  var MAX_IMAGE_BYTES = 40 * 1024 * 1024;
   var MAX_AUDIO_BYTES = 120 * 1024 * 1024;
   var MAX_CLIPS = 12;
+  var IMAGE_MAX_TIMELINE_DUR = 60;
+  var DEFAULT_IMAGE_DUR = 4;
 
   var ALLOWED_VIDEO_EXT = ['mp4', 'webm', 'mov', 'm4v', 'mkv', 'ogv'];
+  var ALLOWED_IMAGE_EXT = ['jpg', 'jpeg', 'png', 'webp'];
   var ALLOWED_AUDIO_EXT = ['mp3', 'wav', 'm4a', 'aac', 'ogg', 'flac', 'webm'];
 
   var TRANSITION_SHORT_NAMES = {
@@ -20,7 +24,7 @@
   var state = {
     clips: [],
     selectedClipId: null,
-    music: null, // { name, file, objectUrl, duration, audioBuffer, volume, offset, loop }
+    music: null, // { name, file, objectUrl, duration, trimStart, trimEnd, audioBuffer, volume, offset, loop }
     currentTime: 0,
     totalDuration: 0,
     segments: [],
@@ -46,6 +50,8 @@
     seekRenderToken: 0,
     lastExportUrl: ''
   };
+
+  var dragOp = null;
 
   var audioEngine = {
     ctx: null,
@@ -106,7 +112,7 @@
     }
     var dot = name.lastIndexOf('.');
     var ext = dot > 0 ? name.slice(dot + 1).toLowerCase() : '';
-    var allowExt = kind === 'video' ? ALLOWED_VIDEO_EXT : ALLOWED_AUDIO_EXT;
+    var allowExt = kind === 'video' ? ALLOWED_VIDEO_EXT : kind === 'image' ? ALLOWED_IMAGE_EXT : ALLOWED_AUDIO_EXT;
     if (allowExt.indexOf(ext) === -1) {
       return { ok: false, reason: 'Format .' + (ext || '?') + ' tidak didukung untuk ' + kind + '.' };
     }
@@ -114,12 +120,14 @@
     if (mime) {
       var mimeOk = kind === 'video'
         ? mime.indexOf('video/') === 0
-        : (mime.indexOf('audio/') === 0 || mime === 'video/webm' || mime === 'video/mp4');
+        : kind === 'image'
+          ? (mime === 'image/jpeg' || mime === 'image/png' || mime === 'image/webp')
+          : (mime.indexOf('audio/') === 0 || mime === 'video/webm' || mime === 'video/mp4');
       if (!mimeOk) {
         return { ok: false, reason: 'Tipe file tidak cocok dengan ' + kind + '.' };
       }
     }
-    var maxBytes = kind === 'video' ? MAX_VIDEO_BYTES : MAX_AUDIO_BYTES;
+    var maxBytes = kind === 'video' ? MAX_VIDEO_BYTES : kind === 'image' ? MAX_IMAGE_BYTES : MAX_AUDIO_BYTES;
     if (!file.size || file.size > maxBytes) {
       return { ok: false, reason: 'Ukuran file kosong atau melewati batas ' + Math.round(maxBytes / (1024 * 1024)) + ' MB.' };
     }
@@ -240,11 +248,24 @@
   }
 
   function getClipActiveDuration(clip) {
-    var dur = Math.max(0.1, clip.duration || 0.1);
-    var start = clamp(clip.trimStart, 0, Math.max(0, dur - 0.1));
-    var end = clamp(clip.trimEnd, start + 0.1, dur);
-    var speed = clamp(clip.speed, 0.25, 3);
-    return (end - start) / speed;
+    var dur = Math.max(0.25, clip.duration || 0.25);
+    var speed = clip.kind === 'image' ? 1 : clamp(clip.speed, 0.25, 3);
+    var minSrcSpan = 0.25 * speed;
+    var start = clamp(clip.trimStart, 0, Math.max(0, dur - minSrcSpan));
+    var end = clamp(clip.trimEnd, Math.min(dur, start + minSrcSpan), dur);
+    return Math.max(0.25, (end - start) / speed);
+  }
+
+  function getMusicPlayableWindow(music) {
+    if (!music) return { trimStart: 0, trimEnd: 0, span: 0 };
+    var dur = Math.max(0.25, music.duration || 0.25);
+    var trimStart = clamp(music.trimStart || 0, 0, Math.max(0, dur - 0.25));
+    var trimEnd = clamp(music.trimEnd != null ? music.trimEnd : dur, Math.min(dur, trimStart + 0.25), dur);
+    return {
+      trimStart: trimStart,
+      trimEnd: trimEnd,
+      span: Math.max(0.25, trimEnd - trimStart)
+    };
   }
 
   function recomputeTimeline() {
@@ -368,26 +389,29 @@
   }
 
   function drawTransformedClip(ctx, clip, dstW, dstH) {
-    var v = clip.videoEl;
-    if (!v || !v.videoWidth || !v.videoHeight) return;
+    var isImg = clip.kind === 'image';
+    var el = isImg ? clip.imageEl : clip.videoEl;
+    var natW = isImg ? (el && el.naturalWidth) : (el && el.videoWidth);
+    var natH = isImg ? (el && el.naturalHeight) : (el && el.videoHeight);
+    if (!el || !natW || !natH) return;
 
     var rot = (clip.rotation || 0) % 360;
     var rotated = rot === 90 || rot === 270;
-    var srcW = rotated ? v.videoHeight : v.videoWidth;
-    var srcH = rotated ? v.videoWidth : v.videoHeight;
+    var srcW = rotated ? natH : natW;
+    var srcH = rotated ? natW : natH;
 
     var scale = state.fitMode === 'cover'
       ? Math.max(dstW / srcW, dstH / srcH)
       : Math.min(dstW / srcW, dstH / srcH);
 
-    var drawW = v.videoWidth * scale;
-    var drawH = v.videoHeight * scale;
+    var drawW = natW * scale;
+    var drawH = natH * scale;
 
     ctx.save();
     ctx.translate(dstW / 2, dstH / 2);
     if (rot) ctx.rotate((rot * Math.PI) / 180);
     if (clip.flipH) ctx.scale(-1, 1);
-    ctx.drawImage(v, -drawW / 2, -drawH / 2, drawW, drawH);
+    ctx.drawImage(el, -drawW / 2, -drawH / 2, drawW, drawH);
     ctx.restore();
   }
 
@@ -540,18 +564,26 @@
     }
 
     var token = ++state.seekRenderToken;
-    var tasks = [seekVideoElement(sample.clip.videoEl, sample.sourceTime)];
-    if (sample.inTransition && sample.nextClip) {
+    var tasks = [];
+    if (sample.clip && sample.clip.kind !== 'image' && sample.clip.videoEl) {
+      tasks.push(seekVideoElement(sample.clip.videoEl, sample.sourceTime));
+    }
+    if (sample.inTransition && sample.nextClip && sample.nextClip.kind !== 'image' && sample.nextClip.videoEl) {
       tasks.push(seekVideoElement(sample.nextClip.videoEl, sample.nextSourceTime));
     }
-    await Promise.all(tasks);
-    if (token !== state.seekRenderToken) return;
+    if (tasks.length) {
+      await Promise.all(tasks);
+      if (token !== state.seekRenderToken) return;
+    }
     renderSampleToCanvas(canvas, sample);
   }
 
   function updateTimecodeAndPlayhead() {
+    var formatted = formatTime(state.currentTime);
     var curEl = $('timecode-current');
-    if (curEl) curEl.textContent = formatTime(state.currentTime);
+    if (curEl) curEl.textContent = formatted;
+    var badge = $('playhead-time-badge');
+    if (badge) badge.textContent = formatted;
     var ph = $('timeline-playhead');
     if (ph) {
       var x = state.currentTime * state.zoomPxPerSec;
@@ -580,7 +612,7 @@
   }
 
   function ensureClipAudioNodes(clip, ctx) {
-    if (!ctx || !clip.videoEl) return;
+    if (!ctx || clip.kind === 'image' || !clip.videoEl) return;
     if (!clip._mediaSource) {
       try {
         clip._mediaSource = ctx.createMediaElementSource(clip.videoEl);
@@ -593,7 +625,9 @@
 
   function stopAudioNodes() {
     state.clips.forEach(function (c) {
-      try { c.videoEl.pause(); } catch (e) {}
+      if (c.videoEl) {
+        try { c.videoEl.pause(); } catch (e) {}
+      }
     });
     if (audioEngine.musicNode) {
       try { audioEngine.musicNode.stop(); } catch (e) {}
@@ -605,22 +639,42 @@
   function startMusicForPlayback(startTimelineSec, targetDestination, monitorGain) {
     if (!state.music || !state.music.audioBuffer || !audioEngine.ctx) return null;
     var ctx = audioEngine.ctx;
+    var win = getMusicPlayableWindow(state.music);
+    var musicStart = state.music.offset || 0;
+    var rel = startTimelineSec - musicStart;
+    if (!state.music.loop && rel >= win.span) {
+      return null;
+    }
+
     var src = ctx.createBufferSource();
     src.buffer = state.music.audioBuffer;
     src.loop = Boolean(state.music.loop);
+    if (src.loop) {
+      src.loopStart = win.trimStart;
+      src.loopEnd = win.trimEnd;
+    }
     var gain = ctx.createGain();
     gain.gain.value = clamp(state.music.volume, 0, 2);
     src.connect(gain);
     gain.connect(targetDestination);
     if (monitorGain) gain.connect(monitorGain);
 
-    var musicStart = state.music.offset || 0;
-    var rel = startTimelineSec - musicStart;
     if (rel >= 0) {
-      var bufOffset = rel % state.music.audioBuffer.duration;
-      src.start(0, bufOffset);
+      if (src.loop) {
+        var bufOffset = win.trimStart + (rel % win.span);
+        src.start(0, bufOffset);
+      } else {
+        var offsetInBuf = win.trimStart + rel;
+        var remaining = Math.max(0.02, win.trimEnd - offsetInBuf);
+        src.start(0, offsetInBuf, remaining);
+      }
     } else {
-      src.start(ctx.currentTime + Math.abs(rel), 0);
+      var delayWhen = ctx.currentTime + Math.abs(rel);
+      if (src.loop) {
+        src.start(delayWhen, win.trimStart);
+      } else {
+        src.start(delayWhen, win.trimStart, win.span);
+      }
     }
     return src;
   }
@@ -702,6 +756,7 @@
     var next = sample.inTransition ? sample.nextClip : null;
 
     state.clips.forEach(function (c) {
+      if (c.kind === 'image' || !c.videoEl) return;
       var v = c.videoEl;
       if (c === active || c === next) {
         var target = c === active ? sample.sourceTime : sample.nextSourceTime;
@@ -733,25 +788,85 @@
     });
   }
 
-  async function addVideoFiles(fileList) {
+  function detectDroppedFileKind(file) {
+    var name = String((file && file.name) || '');
+    var dot = name.lastIndexOf('.');
+    var ext = dot > 0 ? name.slice(dot + 1).toLowerCase() : '';
+    var mime = String((file && file.type) || '').toLowerCase();
+    if (ALLOWED_IMAGE_EXT.indexOf(ext) !== -1 || mime.indexOf('image/') === 0) return 'image';
+    if (ALLOWED_AUDIO_EXT.indexOf(ext) !== -1 || mime.indexOf('audio/') === 0) return 'audio';
+    return 'video';
+  }
+
+  function loadImageClip(file) {
+    return new Promise(function (resolve, reject) {
+      var objectUrl = URL.createObjectURL(file);
+      var img = new Image();
+      img.onload = function () {
+        var thumbUrl = '';
+        try {
+          var c = document.createElement('canvas');
+          c.width = 160;
+          c.height = 96;
+          var cctx = c.getContext('2d');
+          if (cctx && img.naturalWidth > 0) {
+            cctx.drawImage(img, 0, 0, c.width, c.height);
+            thumbUrl = c.toDataURL('image/jpeg', 0.8);
+          }
+        } catch (e) {}
+        resolve({
+          id: 'clip-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7),
+          kind: 'image',
+          name: sanitizeText(file.name, 90) || 'gambar.png',
+          file: file,
+          objectUrl: objectUrl,
+          imageEl: img,
+          videoEl: null,
+          thumbUrl: thumbUrl || objectUrl,
+          duration: IMAGE_MAX_TIMELINE_DUR,
+          trimStart: 0,
+          trimEnd: DEFAULT_IMAGE_DUR,
+          speed: 1,
+          muted: true,
+          volume: 0,
+          rotation: 0,
+          flipH: false,
+          transitionOut: 'crossfade',
+          transitionDuration: 0.8
+        });
+      };
+      img.onerror = function () {
+        URL.revokeObjectURL(objectUrl);
+        reject(new Error('Format gambar tidak dapat dibuka oleh browser.'));
+      };
+      img.src = objectUrl;
+    });
+  }
+
+  async function addMediaFiles(fileList, forcedKind) {
     var files = fileList ? Array.prototype.slice.call(fileList) : [];
     if (!files.length) return;
     if (state.playing) pausePlayback();
 
     var added = 0;
     for (var i = 0; i < files.length; i++) {
+      var file = files[i];
+      var kind = forcedKind || detectDroppedFileKind(file);
+      if (kind === 'audio') {
+        await addAudioFile(file);
+        continue;
+      }
       if (state.clips.length >= MAX_CLIPS) {
-        showToast('Maksimal ' + MAX_CLIPS + ' klip video dalam satu timeline.');
+        showToast('Maksimal ' + MAX_CLIPS + ' layer dalam satu timeline.');
         break;
       }
-      var file = files[i];
-      var check = validateMediaFile(file, 'video');
+      var check = validateMediaFile(file, kind);
       if (!check.ok) {
         showToast(check.reason);
         continue;
       }
       try {
-        var clip = await loadVideoClip(file);
+        var clip = kind === 'image' ? await loadImageClip(file) : await loadVideoClip(file);
         state.clips.push(clip);
         state.selectedClipId = clip.id;
         added++;
@@ -763,7 +878,7 @@
     if (added > 0) {
       recomputeTimeline();
       await renderPreviewAt(state.currentTime);
-      setStatus(added + ' klip video siap diedit.');
+      setStatus(added + ' layer media siap diedit.');
     }
   }
 
@@ -793,9 +908,11 @@
             finalized = true;
             resolve({
               id: 'clip-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7),
+              kind: 'video',
               name: sanitizeText(file.name, 90) || 'video.mp4',
               file: file,
               objectUrl: objectUrl,
+              imageEl: null,
               videoEl: video,
               thumbUrl: thumbUrl,
               duration: dur,
@@ -876,6 +993,8 @@
         file: file,
         objectUrl: URL.createObjectURL(file),
         duration: decoded.duration,
+        trimStart: 0,
+        trimEnd: decoded.duration,
         audioBuffer: decoded,
         volume: clamp($('music-volume-range').value / 100, 0, 2),
         offset: clamp($('music-offset-range').value, 0, 600),
@@ -925,7 +1044,9 @@
       var title = document.createElement('strong');
       title.textContent = (idx + 1) + '. ' + clip.name;
       var meta = document.createElement('span');
-      meta.textContent = formatTime(getClipActiveDuration(clip)) + ' · ' + clip.speed.toFixed(2) + 'x' + (clip.muted ? ' · Bisu' : '');
+      meta.textContent = clip.kind === 'image'
+        ? formatTime(getClipActiveDuration(clip)) + ' · Gambar'
+        : formatTime(getClipActiveDuration(clip)) + ' · ' + clip.speed.toFixed(2) + 'x' + (clip.muted ? ' · Bisu' : '');
       info.appendChild(title);
       info.appendChild(meta);
 
@@ -940,7 +1061,9 @@
       pickBtn.addEventListener('click', function () {
         selectClip(clip.id);
         var seg = state.segments[idx];
-        if (seg) renderPreviewAt(seg.timelineStart + 0.02);
+        if (seg && (state.currentTime < seg.timelineStart || state.currentTime > seg.timelineEnd)) {
+          renderPreviewAt(seg.timelineStart + 0.01);
+        }
       });
 
       var delBtn = document.createElement('button');
@@ -962,9 +1085,185 @@
     });
   }
 
+  function updateTrimReadoutsUI(clip) {
+    if (!clip) return;
+    var durEl = $('inspector-clip-dur');
+    if (durEl) durEl.textContent = formatTime(getClipActiveDuration(clip));
+    var spanEl = $('inspector-clip-span');
+    if (spanEl) {
+      spanEl.textContent = clip.kind === 'image'
+        ? 'Durasi ' + formatTime(getClipActiveDuration(clip))
+        : formatTime(clip.trimStart) + ' – ' + formatTime(clip.trimEnd);
+    }
+  }
+
+  function startClipEdgeDrag(downEvt, clip, seg, block, edge) {
+    downEvt.preventDefault();
+    downEvt.stopPropagation();
+    if (state.playing) pausePlayback();
+    selectClip(clip.id);
+
+    var pxPerSec = state.zoomPxPerSec;
+    var startX = downEvt.clientX;
+    var origTrimStart = clip.trimStart;
+    var origTrimEnd = clip.trimEnd;
+    var origLeftPx = seg.timelineStart * pxPerSec;
+    var origVisualDur = Math.max(0.25, seg.activeDuration - seg.effectiveTransition);
+    var origWidthPx = Math.max(44, origVisualDur * pxPerSec);
+    var origRightPx = origLeftPx + origWidthPx;
+    var speed = clip.kind === 'image' ? 1 : clamp(clip.speed, 0.25, 3);
+    var minSrcSpan = 0.25 * speed;
+    var maxDur = Math.max(minSrcSpan, clip.duration || 60);
+    var subEl = block.querySelector('.vs-layer-body small');
+    var handleEl = block.querySelector('.vs-layer-handle.is-' + edge);
+    if (handleEl) handleEl.classList.add('is-active');
+
+    var lastPreviewAt = 0;
+
+    function onMove(ev) {
+      var deltaTimelineSec = (ev.clientX - startX) / pxPerSec;
+      var deltaSrc = deltaTimelineSec * speed;
+
+      if (edge === 'left') {
+        clip.trimStart = clamp(origTrimStart + deltaSrc, 0, Math.max(0, origTrimEnd - minSrcSpan));
+        var newActive = getClipActiveDuration(clip);
+        var newVisualDur = Math.max(0.25, newActive - seg.effectiveTransition);
+        var newWidth = Math.max(44, newVisualDur * pxPerSec);
+        var newLeft = Math.max(0, origRightPx - newWidth);
+        block.style.left = newLeft.toFixed(1) + 'px';
+        block.style.width = newWidth.toFixed(1) + 'px';
+        if (subEl) {
+          subEl.textContent = clip.kind === 'image'
+            ? formatTime(newActive) + ' · Gambar'
+            : formatTime(newActive) + ' · ' + clip.speed.toFixed(2) + 'x';
+        }
+        setStatus('Potong awal ' + clip.name + ': ' + formatTime(clip.trimStart) + ' (durasi ' + formatTime(newActive) + ')');
+      } else {
+        clip.trimEnd = clamp(origTrimEnd + deltaSrc, Math.min(maxDur, origTrimStart + minSrcSpan), maxDur);
+        var activeR = getClipActiveDuration(clip);
+        var visualR = Math.max(0.25, activeR - seg.effectiveTransition);
+        var widthR = Math.max(44, visualR * pxPerSec);
+        block.style.width = widthR.toFixed(1) + 'px';
+        if (subEl) {
+          subEl.textContent = clip.kind === 'image'
+            ? formatTime(activeR) + ' · Gambar'
+            : formatTime(activeR) + ' · ' + clip.speed.toFixed(2) + 'x';
+        }
+        setStatus('Potong akhir ' + clip.name + ': ' + formatTime(clip.trimEnd) + ' (durasi ' + formatTime(activeR) + ')');
+      }
+
+      updateTrimReadoutsUI(clip);
+      var now = performance.now();
+      if (clip.kind !== 'image' && clip.videoEl && now - lastPreviewAt > 65) {
+        lastPreviewAt = now;
+        var previewSrc = edge === 'left' ? clip.trimStart : Math.max(0, clip.trimEnd - 0.04);
+        seekVideoElement(clip.videoEl, previewSrc).then(function () {
+          renderSampleToCanvas($('preview-canvas'), {
+            clipIndex: seg.clipIndex,
+            clip: clip,
+            sourceTime: previewSrc,
+            inTransition: false,
+            nextClip: null,
+            nextSourceTime: 0,
+            transitionKind: clip.transitionOut || 'crossfade',
+            progress: 0,
+            eased: 0
+          });
+        });
+      }
+    }
+
+    function onUp() {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+      if (handleEl) handleEl.classList.remove('is-active');
+      dragOp = null;
+      recomputeTimeline();
+      renderPreviewAt(state.currentTime);
+    }
+
+    dragOp = true;
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  }
+
+  function startAudioDrag(downEvt, mBlock, mode) {
+    if (!state.music) return;
+    downEvt.preventDefault();
+    downEvt.stopPropagation();
+    if (state.playing) pausePlayback();
+
+    var music = state.music;
+    var win = getMusicPlayableWindow(music);
+    var pxPerSec = state.zoomPxPerSec;
+    var startX = downEvt.clientX;
+    var origTrimStart = win.trimStart;
+    var origTrimEnd = win.trimEnd;
+    var origOffset = music.offset || 0;
+    var maxDur = Math.max(0.25, music.duration || 0.25);
+    var subEl = mBlock.querySelector('.vs-audio-body small');
+    var handleEl = mode === 'move' ? mBlock.querySelector('.vs-audio-body') : mBlock.querySelector('.vs-layer-handle.is-' + mode);
+    if (handleEl) handleEl.classList.add(mode === 'move' ? 'is-grabbing' : 'is-active');
+
+    function syncOffsetSlider(val) {
+      var r = $('music-offset-range');
+      if (r) {
+        if (val > Number(r.max || 60)) r.max = String(Math.ceil(val + 10));
+        r.value = val.toFixed(1);
+      }
+      if ($('music-offset-out')) $('music-offset-out').textContent = val.toFixed(1) + 's';
+    }
+
+    function onMove(ev) {
+      var deltaSec = (ev.clientX - startX) / pxPerSec;
+      if (mode === 'move') {
+        music.offset = Math.max(0, origOffset + deltaSec);
+        mBlock.style.left = (music.offset * pxPerSec).toFixed(1) + 'px';
+        syncOffsetSlider(music.offset);
+        setStatus('Posisi audio: ' + formatTime(music.offset));
+      } else if (mode === 'left') {
+        var nextStart = clamp(origTrimStart + deltaSec, 0, Math.max(0, origTrimEnd - 0.25));
+        var appliedDelta = nextStart - origTrimStart;
+        music.trimStart = nextStart;
+        music.offset = Math.max(0, origOffset + appliedDelta);
+        var spanL = Math.max(0.25, origTrimEnd - nextStart);
+        mBlock.style.left = (music.offset * pxPerSec).toFixed(1) + 'px';
+        mBlock.style.width = Math.max(48, spanL * pxPerSec).toFixed(1) + 'px';
+        if (subEl) subEl.textContent = formatTime(spanL);
+        syncOffsetSlider(music.offset);
+        setStatus('Potong awal audio: ' + formatTime(music.trimStart) + ' (durasi ' + formatTime(spanL) + ')');
+      } else {
+        var nextEnd = clamp(origTrimEnd + deltaSec, Math.min(maxDur, origTrimStart + 0.25), maxDur);
+        music.trimEnd = nextEnd;
+        var spanR = Math.max(0.25, nextEnd - origTrimStart);
+        mBlock.style.width = Math.max(48, spanR * pxPerSec).toFixed(1) + 'px';
+        if (subEl) subEl.textContent = formatTime(spanR);
+        setStatus('Potong akhir audio: ' + formatTime(music.trimEnd) + ' (durasi ' + formatTime(spanR) + ')');
+      }
+    }
+
+    function onUp() {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+      if (handleEl) handleEl.classList.remove(mode === 'move' ? 'is-grabbing' : 'is-active');
+      dragOp = null;
+      var finalWin = getMusicPlayableWindow(music);
+      if ($('audio-track-summary')) {
+        $('audio-track-summary').textContent = music.name + ' (' + formatTime(finalWin.span) + ')';
+      }
+      renderTimeline();
+    }
+
+    dragOp = true;
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  }
+
   function renderTimeline() {
     var pxPerSec = state.zoomPxPerSec;
-    var totalWidth = Math.max(640, Math.ceil((state.totalDuration + 2) * pxPerSec));
+    var musicTail = state.music ? ((state.music.offset || 0) + getMusicPlayableWindow(state.music).span) : 0;
+    var maxExtent = Math.max(state.totalDuration, musicTail);
+    var totalWidth = Math.max(640, Math.ceil((maxExtent + 2) * pxPerSec));
 
     var tracksCanvas = $('tracks-canvas');
     if (tracksCanvas) tracksCanvas.style.width = totalWidth + 'px';
@@ -984,36 +1283,82 @@
       }
     }
 
-    // Video 1 Track
+    // Video 1 Track (Video & Image layers with Alight Motion left/right trim handles)
     var vLane = $('video-track-lane');
     if (vLane) {
       vLane.replaceChildren();
       state.segments.forEach(function (seg, idx) {
         var clip = seg.clip;
         var left = seg.timelineStart * pxPerSec;
-        var visualDur = Math.max(0.15, seg.activeDuration - seg.effectiveTransition);
-        var width = Math.max(36, visualDur * pxPerSec);
+        var visualDur = Math.max(0.25, seg.activeDuration - seg.effectiveTransition);
+        var width = Math.max(48, visualDur * pxPerSec);
 
-        var block = document.createElement('button');
-        block.type = 'button';
-        block.className = 'vs-timeline-clip' + (clip.id === state.selectedClipId ? ' is-selected' : '');
+        var block = document.createElement('div');
+        block.setAttribute('role', 'button');
+        block.tabIndex = 0;
+        block.className = 'vs-timeline-clip'
+          + (clip.kind === 'image' ? ' is-image' : '')
+          + (clip.id === state.selectedClipId ? ' is-selected' : '');
         block.style.left = left.toFixed(1) + 'px';
         block.style.width = width.toFixed(1) + 'px';
+        block.setAttribute('aria-label', 'Layer ' + clip.name);
 
+        var leftHandle = document.createElement('button');
+        leftHandle.type = 'button';
+        leftHandle.className = 'vs-layer-handle is-left';
+        leftHandle.textContent = '‹';
+        leftHandle.setAttribute('aria-label', 'Potong awal layer ' + clip.name);
+        leftHandle.title = 'Geser untuk potong awal layer';
+        leftHandle.addEventListener('mousedown', function (e) {
+          startClipEdgeDrag(e, clip, seg, block, 'left');
+        });
+        leftHandle.addEventListener('click', function (e) { e.stopPropagation(); });
+
+        var body = document.createElement('div');
+        body.className = 'vs-layer-body';
         var title = document.createElement('strong');
         title.textContent = clip.name;
         var sub = document.createElement('small');
-        sub.textContent = formatTime(seg.activeDuration) + ' · ' + clip.speed.toFixed(2) + 'x';
-        block.appendChild(title);
-        block.appendChild(sub);
+        sub.textContent = clip.kind === 'image'
+          ? formatTime(seg.activeDuration) + ' · Gambar'
+          : formatTime(seg.activeDuration) + ' · ' + clip.speed.toFixed(2) + 'x';
+        body.appendChild(title);
+        body.appendChild(sub);
 
-        block.addEventListener('click', function () {
+        var rightHandle = document.createElement('button');
+        rightHandle.type = 'button';
+        rightHandle.className = 'vs-layer-handle is-right';
+        rightHandle.textContent = '›';
+        rightHandle.setAttribute('aria-label', 'Potong akhir layer ' + clip.name);
+        rightHandle.title = 'Geser untuk potong akhir / perpanjang layer';
+        rightHandle.addEventListener('mousedown', function (e) {
+          startClipEdgeDrag(e, clip, seg, block, 'right');
+        });
+        rightHandle.addEventListener('click', function (e) { e.stopPropagation(); });
+
+        block.appendChild(leftHandle);
+        block.appendChild(body);
+        block.appendChild(rightHandle);
+
+        function handleSelectBlock() {
           selectClip(clip.id);
-          renderPreviewAt(seg.timelineStart + 0.02);
+          if (state.currentTime < seg.timelineStart || state.currentTime > seg.timelineEnd) {
+            renderPreviewAt(seg.timelineStart + 0.01);
+          }
+        }
+        block.addEventListener('click', function (e) {
+          e.stopPropagation();
+          handleSelectBlock();
+        });
+        block.addEventListener('keydown', function (e) {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            handleSelectBlock();
+          }
         });
         vLane.appendChild(block);
 
-        if (idx < state.segments.length - 1) {
+        if (idx < state.segments.length - 1 && seg.effectiveTransition > 0.05) {
           var badge = document.createElement('button');
           badge.type = 'button';
           badge.className = 'vs-trans-badge';
@@ -1030,21 +1375,57 @@
       });
     }
 
-    // Audio 1 Track
+    // Audio 1 Track (with left/right edge trim handles + horizontal offset drag)
     var aLane = $('audio-track-lane');
     if (aLane) {
       aLane.replaceChildren();
       if (state.music) {
+        var win = getMusicPlayableWindow(state.music);
         var mBlock = document.createElement('div');
         mBlock.className = 'vs-audio-block';
         var mLeft = (state.music.offset || 0) * pxPerSec;
-        var mDur = state.music.loop ? Math.max(state.music.duration, state.totalDuration - (state.music.offset || 0)) : state.music.duration;
+        var mDur = win.span;
         mBlock.style.left = mLeft.toFixed(1) + 'px';
-        mBlock.style.width = Math.max(80, mDur * pxPerSec).toFixed(1) + 'px';
+        mBlock.style.width = Math.max(48, mDur * pxPerSec).toFixed(1) + 'px';
 
+        var aLeftHandle = document.createElement('button');
+        aLeftHandle.type = 'button';
+        aLeftHandle.className = 'vs-layer-handle is-left';
+        aLeftHandle.textContent = '‹';
+        aLeftHandle.setAttribute('aria-label', 'Potong awal audio ' + state.music.name);
+        aLeftHandle.title = 'Geser untuk potong awal audio';
+        aLeftHandle.addEventListener('mousedown', function (e) {
+          startAudioDrag(e, mBlock, 'left');
+        });
+        aLeftHandle.addEventListener('click', function (e) { e.stopPropagation(); });
+
+        var aBody = document.createElement('div');
+        aBody.className = 'vs-audio-body';
+        aBody.title = 'Geser ke kiri/kanan untuk mengatur waktu mulai musik';
         var label = document.createElement('span');
         label.textContent = '♫ ' + state.music.name + ' (' + Math.round(state.music.volume * 100) + '%)';
-        mBlock.appendChild(label);
+        var durTag = document.createElement('small');
+        durTag.textContent = formatTime(win.span);
+        aBody.appendChild(label);
+        aBody.appendChild(durTag);
+        aBody.addEventListener('mousedown', function (e) {
+          startAudioDrag(e, mBlock, 'move');
+        });
+
+        var aRightHandle = document.createElement('button');
+        aRightHandle.type = 'button';
+        aRightHandle.className = 'vs-layer-handle is-right';
+        aRightHandle.textContent = '›';
+        aRightHandle.setAttribute('aria-label', 'Potong akhir audio ' + state.music.name);
+        aRightHandle.title = 'Geser untuk potong akhir audio';
+        aRightHandle.addEventListener('mousedown', function (e) {
+          startAudioDrag(e, mBlock, 'right');
+        });
+        aRightHandle.addEventListener('click', function (e) { e.stopPropagation(); });
+
+        mBlock.appendChild(aLeftHandle);
+        mBlock.appendChild(aBody);
+        mBlock.appendChild(aRightHandle);
         aLane.appendChild(mBlock);
       } else {
         var hint = document.createElement('div');
@@ -1062,10 +1443,14 @@
     var hasClips = clipCount > 0;
     var hasMulti = clipCount >= 2;
     var hasMusic = Boolean(state.music);
+    var selClip = getSelectedClip();
+    var isImg = Boolean(selClip && selClip.kind === 'image');
+    var hasVideoClip = state.clips.some(function (c) { return c.kind !== 'image'; });
     var idx = getSelectedClipIndex();
     var busy = Boolean(state.processing);
 
     if ($('btn-add-video')) $('btn-add-video').disabled = busy || clipCount >= MAX_CLIPS;
+    if ($('btn-add-image')) $('btn-add-image').disabled = busy || clipCount >= MAX_CLIPS;
     if ($('btn-empty-upload')) $('btn-empty-upload').disabled = busy;
     if ($('btn-add-audio-shortcut')) $('btn-add-audio-shortcut').disabled = busy;
     if ($('btn-upload-audio')) $('btn-upload-audio').disabled = busy;
@@ -1075,12 +1460,15 @@
     if ($('music-offset-range')) $('music-offset-range').disabled = !hasMusic;
     if ($('music-loop-toggle')) $('music-loop-toggle').disabled = !hasMusic;
 
-    if ($('clip-mute-toggle')) $('clip-mute-toggle').disabled = !hasClips;
-    if ($('clip-volume-range')) $('clip-volume-range').disabled = !hasClips;
+    if ($('clip-audio-image-notice')) $('clip-audio-image-notice').hidden = !isImg;
+    if ($('clip-speed-image-notice')) $('clip-speed-image-notice').hidden = !isImg;
+
+    if ($('clip-mute-toggle')) $('clip-mute-toggle').disabled = !hasClips || isImg;
+    if ($('clip-volume-range')) $('clip-volume-range').disabled = !hasClips || isImg;
     var muteAllBtn = $('btn-mute-all-clips');
     if (muteAllBtn) {
-      muteAllBtn.disabled = !hasClips;
-      var allMuted = hasClips && state.clips.every(function (c) { return Boolean(c.muted); });
+      muteAllBtn.disabled = !hasVideoClip;
+      var allMuted = hasVideoClip && state.clips.every(function (c) { return c.kind === 'image' || Boolean(c.muted); });
       muteAllBtn.textContent = allMuted
         ? 'Aktifkan Semua Suara Asli Video'
         : 'Bisukan Semua Suara Asli Video';
@@ -1098,21 +1486,22 @@
     if ($('btn-preview-transition')) $('btn-preview-transition').disabled = idx === -1 || idx >= clipCount - 1 || busy;
 
     document.querySelectorAll('#speed-preset-buttons .vs-speed-pill').forEach(function (btn) {
-      btn.disabled = !hasClips;
+      btn.disabled = !hasClips || isImg;
     });
-    if ($('clip-speed-range')) $('clip-speed-range').disabled = !hasClips;
-    if ($('speed-keep-audio-toggle')) $('speed-keep-audio-toggle').disabled = !hasClips;
-    if ($('speed-preserve-pitch-toggle')) $('speed-preserve-pitch-toggle').disabled = !hasClips;
-    if ($('btn-apply-speed-all')) $('btn-apply-speed-all').disabled = !hasMulti || busy;
+    if ($('clip-speed-range')) $('clip-speed-range').disabled = !hasClips || isImg;
+    if ($('speed-keep-audio-toggle')) $('speed-keep-audio-toggle').disabled = !hasVideoClip;
+    if ($('speed-preserve-pitch-toggle')) $('speed-preserve-pitch-toggle').disabled = !hasVideoClip;
+    if ($('btn-apply-speed-all')) $('btn-apply-speed-all').disabled = !hasMulti || !hasVideoClip || isImg || busy;
 
     if ($('btn-render-video')) $('btn-render-video').disabled = !hasClips || busy;
-    if ($('btn-export-mp3')) $('btn-export-mp3').disabled = (!hasClips && !hasMusic) || busy;
-    if ($('btn-export-mp3-quick')) $('btn-export-mp3-quick').disabled = (!hasClips && !hasMusic) || busy;
+    if ($('btn-export-mp3')) $('btn-export-mp3').disabled = (!hasVideoClip && !hasMusic) || busy;
+    if ($('btn-export-mp3-quick')) $('btn-export-mp3-quick').disabled = (!hasVideoClip && !hasMusic) || busy;
     var mp3Source = $('mp3-source-select');
     if (mp3Source) {
       var selOpt = mp3Source.querySelector('option[value="selected"]');
-      if (selOpt) selOpt.disabled = !hasClips;
-      if (!hasClips && mp3Source.value === 'selected') mp3Source.value = 'timeline';
+      var disableSel = !hasClips || isImg;
+      if (selOpt) selOpt.disabled = disableSel;
+      if (disableSel && mp3Source.value === 'selected') mp3Source.value = 'timeline';
     }
 
     if ($('btn-jump-start')) $('btn-jump-start').disabled = !hasClips || busy;
@@ -1140,7 +1529,7 @@
     if (box) box.hidden = false;
 
     $('inspector-clip-name').textContent = clip.name;
-    $('inspector-clip-dur').textContent = formatTime(getClipActiveDuration(clip));
+    updateTrimReadoutsUI(clip);
 
     if ($('btn-clip-rotate')) {
       $('btn-clip-rotate').textContent = clip.rotation ? 'Putar 90° (' + clip.rotation + '°)' : 'Putar 90°';
@@ -1148,15 +1537,6 @@
     if ($('btn-clip-flip')) {
       $('btn-clip-flip').textContent = clip.flipH ? 'Balik Horizontal (Aktif)' : 'Balik Horizontal';
     }
-
-    var trimStartInput = $('clip-trim-start');
-    var trimEndInput = $('clip-trim-end');
-    trimStartInput.max = clip.duration.toFixed(1);
-    trimEndInput.max = clip.duration.toFixed(1);
-    trimStartInput.value = clip.trimStart.toFixed(1);
-    trimEndInput.value = clip.trimEnd.toFixed(1);
-    $('trim-start-out').textContent = clip.trimStart.toFixed(1) + 's';
-    $('trim-end-out').textContent = clip.trimEnd.toFixed(1) + 's';
 
     // Sync transitions tab
     document.querySelectorAll('#transition-options-grid .vs-choice-card').forEach(function (card) {
@@ -1257,86 +1637,177 @@
     setStatus('Urutan klip dipindahkan.');
   }
 
+  function cloneImageElementFromFile(file) {
+    return new Promise(function (resolve) {
+      var url = URL.createObjectURL(file);
+      var img = new Image();
+      img.onload = function () { resolve({ objectUrl: url, imageEl: img }); };
+      img.onerror = function () { resolve({ objectUrl: url, imageEl: img }); };
+      img.src = url;
+    });
+  }
+
   async function duplicateSelectedClip() {
     var clip = getSelectedClip();
     if (!clip) return;
     if (state.clips.length >= MAX_CLIPS) {
-      showToast('Maksimal ' + MAX_CLIPS + ' klip video dalam satu timeline.');
+      showToast('Maksimal ' + MAX_CLIPS + ' layer dalam satu timeline.');
       return;
     }
     if (state.playing) pausePlayback();
-    var media = await createClonedVideoElement(clip.file, clip.trimStart);
     var copyName = clip.name.indexOf(' (Salinan)') !== -1 ? clip.name : clip.name + ' (Salinan)';
-    var dup = {
-      id: 'clip-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
-      name: sanitizeText(copyName, 90) || clip.name,
-      file: clip.file,
-      objectUrl: media.objectUrl,
-      videoEl: media.videoEl,
-      thumbUrl: clip.thumbUrl,
-      duration: clip.duration,
-      trimStart: clip.trimStart,
-      trimEnd: clip.trimEnd,
-      speed: clip.speed,
-      muted: clip.muted,
-      volume: clip.volume,
-      rotation: clip.rotation,
-      flipH: clip.flipH,
-      transitionOut: clip.transitionOut,
-      transitionDuration: clip.transitionDuration
-    };
+    var dup;
+    if (clip.kind === 'image') {
+      var imgMedia = await cloneImageElementFromFile(clip.file);
+      dup = {
+        id: 'clip-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+        kind: 'image',
+        name: sanitizeText(copyName, 90) || clip.name,
+        file: clip.file,
+        objectUrl: imgMedia.objectUrl,
+        imageEl: imgMedia.imageEl,
+        videoEl: null,
+        thumbUrl: clip.thumbUrl,
+        duration: clip.duration,
+        trimStart: clip.trimStart,
+        trimEnd: clip.trimEnd,
+        speed: 1,
+        muted: true,
+        volume: 0,
+        rotation: clip.rotation,
+        flipH: clip.flipH,
+        transitionOut: clip.transitionOut,
+        transitionDuration: clip.transitionDuration
+      };
+    } else {
+      var media = await createClonedVideoElement(clip.file, clip.trimStart);
+      dup = {
+        id: 'clip-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+        kind: 'video',
+        name: sanitizeText(copyName, 90) || clip.name,
+        file: clip.file,
+        objectUrl: media.objectUrl,
+        imageEl: null,
+        videoEl: media.videoEl,
+        thumbUrl: clip.thumbUrl,
+        duration: clip.duration,
+        trimStart: clip.trimStart,
+        trimEnd: clip.trimEnd,
+        speed: clip.speed,
+        muted: clip.muted,
+        volume: clip.volume,
+        rotation: clip.rotation,
+        flipH: clip.flipH,
+        transitionOut: clip.transitionOut,
+        transitionDuration: clip.transitionDuration
+      };
+    }
     var idx = state.clips.indexOf(clip);
     state.clips.splice(idx + 1, 0, dup);
     state.selectedClipId = dup.id;
     recomputeTimeline();
     await renderPreviewAt(state.currentTime);
-    setStatus('Klip "' + clip.name + '" diduplikasi dengan semua pengaturannya.');
+    setStatus('Layer "' + clip.name + '" diduplikasi dengan semua pengaturannya.');
   }
 
   async function splitSelectedClipAtPlayhead() {
-    var sample = sampleTimelineAt(state.currentTime);
-    if (!sample) return;
-    var clip = sample.clip;
-    var splitSrc = sample.sourceTime;
-    if (splitSrc - clip.trimStart < 0.25 || clip.trimEnd - splitSrc < 0.25) {
-      showToast('Posisikan playhead minimal 0.25 detik dari ujung klip untuk memotong.');
+    if (!state.segments.length) return;
+    var seg = null;
+    for (var sIdx = 0; sIdx < state.segments.length; sIdx++) {
+      var cand = state.segments[sIdx];
+      if (cand.clip.id === state.selectedClipId &&
+          state.currentTime >= cand.timelineStart - 0.001 &&
+          state.currentTime <= cand.timelineEnd + 0.001) {
+        seg = cand;
+        break;
+      }
+    }
+    if (!seg) {
+      var sample = sampleTimelineAt(state.currentTime);
+      if (sample && state.segments[sample.clipIndex]) {
+        seg = state.segments[sample.clipIndex];
+      }
+    }
+    if (!seg) return;
+
+    var clip = seg.clip;
+    var speed = clip.kind === 'image' ? 1 : clamp(clip.speed, 0.25, 3);
+    var elapsed = clamp(state.currentTime - seg.timelineStart, 0, seg.activeDuration);
+    var splitSrc = clamp(clip.trimStart + elapsed * speed, clip.trimStart, clip.trimEnd);
+    var minSrcSpan = 0.25 * speed;
+
+    if (splitSrc - clip.trimStart < minSrcSpan || clip.trimEnd - splitSrc < minSrcSpan) {
+      showToast('Posisikan playhead minimal 0.25 detik dari ujung layer untuk memotong.');
       return;
     }
     if (state.clips.length >= MAX_CLIPS) {
-      showToast('Maksimal ' + MAX_CLIPS + ' klip dalam timeline.');
+      showToast('Maksimal ' + MAX_CLIPS + ' layer dalam timeline.');
       return;
     }
     if (state.playing) pausePlayback();
 
-    var media = await createClonedVideoElement(clip.file, splitSrc);
     var origEnd = clip.trimEnd;
-    clip.trimEnd = splitSrc;
+    var origTransOut = clip.transitionOut;
+    var origTransDur = clip.transitionDuration;
+    var splitTimelineTime = state.currentTime;
 
-    var clone = {
-      id: 'clip-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
-      name: sanitizeText(clip.name + ' (Bagian 2)', 90) || clip.name,
-      file: clip.file,
-      objectUrl: media.objectUrl,
-      videoEl: media.videoEl,
-      thumbUrl: clip.thumbUrl,
-      duration: clip.duration,
-      trimStart: splitSrc,
-      trimEnd: origEnd,
-      speed: clip.speed,
-      muted: clip.muted,
-      volume: clip.volume,
-      rotation: clip.rotation,
-      flipH: clip.flipH,
-      transitionOut: clip.transitionOut,
-      transitionDuration: clip.transitionDuration
-    };
+    var clone;
+    if (clip.kind === 'image') {
+      var imgClone = await cloneImageElementFromFile(clip.file);
+      clone = {
+        id: 'clip-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+        kind: 'image',
+        name: sanitizeText(clip.name + ' (Bagian 2)', 90) || clip.name,
+        file: clip.file,
+        objectUrl: imgClone.objectUrl,
+        imageEl: imgClone.imageEl,
+        videoEl: null,
+        thumbUrl: clip.thumbUrl,
+        duration: clip.duration,
+        trimStart: splitSrc,
+        trimEnd: origEnd,
+        speed: 1,
+        muted: true,
+        volume: 0,
+        rotation: clip.rotation,
+        flipH: clip.flipH,
+        transitionOut: origTransOut,
+        transitionDuration: origTransDur
+      };
+    } else {
+      var media = await createClonedVideoElement(clip.file, splitSrc);
+      clone = {
+        id: 'clip-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+        kind: 'video',
+        name: sanitizeText(clip.name + ' (Bagian 2)', 90) || clip.name,
+        file: clip.file,
+        objectUrl: media.objectUrl,
+        imageEl: null,
+        videoEl: media.videoEl,
+        thumbUrl: clip.thumbUrl,
+        duration: clip.duration,
+        trimStart: splitSrc,
+        trimEnd: origEnd,
+        speed: clip.speed,
+        muted: clip.muted,
+        volume: clip.volume,
+        rotation: clip.rotation,
+        flipH: clip.flipH,
+        transitionOut: origTransOut,
+        transitionDuration: origTransDur
+      };
+    }
+
+    // Left half ends strictly at splitSrc with 0 overlap so Part 2 begins at exact splitTimelineTime
+    clip.trimEnd = splitSrc;
+    clip.transitionDuration = 0;
 
     var idx = state.clips.indexOf(clip);
     state.clips.splice(idx + 1, 0, clone);
     state.selectedClipId = clone.id;
     recomputeTimeline();
-    await renderPreviewAt(state.currentTime);
-    setStatus('Klip berhasil dipisah di ' + formatTime(state.currentTime) + '.');
+    await renderPreviewAt(splitTimelineTime);
+    setStatus('Layer dipotong tepat di ' + formatTime(splitTimelineTime) + '.');
   }
 
   function setExportProgress(visible, label, pct) {
@@ -1467,9 +1938,10 @@
       var OfflineCtx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
       if (!OfflineCtx) throw new Error('Browser tidak mendukung OfflineAudioContext.');
 
+      var winM = state.music ? getMusicPlayableWindow(state.music) : null;
       var targetDuration = sourceMode === 'selected' && getSelectedClip()
         ? getClipActiveDuration(getSelectedClip())
-        : (state.totalDuration > 0 ? state.totalDuration : (state.music ? state.music.duration : 0));
+        : (state.totalDuration > 0 ? state.totalDuration : (winM ? winM.span + (state.music.offset || 0) : 0));
 
       if (targetDuration <= 0) throw new Error('Durasi audio kosong.');
 
@@ -1482,6 +1954,9 @@
 
       if (sourceMode === 'selected' && getSelectedClip()) {
         var sel = getSelectedClip();
+        if (sel.kind === 'image') {
+          throw new Error('Layer gambar terpilih tidak memiliki suara asli.');
+        }
         try {
           var rawBuf = await sel.file.arrayBuffer();
           var decodedSel = await ctx.decodeAudioData(rawBuf.slice(0));
@@ -1499,7 +1974,7 @@
         for (var i = 0; i < state.segments.length; i++) {
           var seg = state.segments[i];
           var c = seg.clip;
-          if (!state.keepAudioDuringSpeed || c.muted || c.volume <= 0) continue;
+          if (c.kind === 'image' || !state.keepAudioDuringSpeed || c.muted || c.volume <= 0) continue;
           try {
             var buf = await c.file.arrayBuffer();
             var decoded = await ctx.decodeAudioData(buf.slice(0));
@@ -1515,15 +1990,24 @@
           } catch (e) {}
         }
 
-        if (state.music && state.music.audioBuffer) {
+        if (state.music && state.music.audioBuffer && winM) {
           var mSrc = offline.createBufferSource();
           mSrc.buffer = state.music.audioBuffer;
           mSrc.loop = Boolean(state.music.loop);
+          if (mSrc.loop) {
+            mSrc.loopStart = winM.trimStart;
+            mSrc.loopEnd = winM.trimEnd;
+          }
           var mGain = offline.createGain();
           mGain.gain.value = clamp(state.music.volume, 0, 2);
           mSrc.connect(mGain);
           mGain.connect(offline.destination);
-          mSrc.start(clamp(state.music.offset, 0, targetDuration), 0);
+          var mOffset = clamp(state.music.offset || 0, 0, targetDuration);
+          if (mSrc.loop) {
+            mSrc.start(mOffset, winM.trimStart);
+          } else {
+            mSrc.start(mOffset, winM.trimStart, winM.span);
+          }
           hasAnyAudio = true;
         }
       }
@@ -1638,8 +2122,10 @@
     };
 
     try {
-      // Prime first frame
-      await seekVideoElement(state.clips[0].videoEl, state.clips[0].trimStart);
+      // Prime first frame safely (skip seek for image clips)
+      if (state.clips[0] && state.clips[0].kind !== 'image' && state.clips[0].videoEl) {
+        await seekVideoElement(state.clips[0].videoEl, state.clips[0].trimStart);
+      }
 
       var exportBlob = await new Promise(function (resolve, reject) {
         var timerId = null;
@@ -1745,6 +2231,7 @@
     });
 
     $('btn-add-video').addEventListener('click', function () { $('studio-video-input').click(); });
+    $('btn-add-image').addEventListener('click', function () { $('studio-image-input').click(); });
     $('btn-empty-upload').addEventListener('click', function () { $('studio-video-input').click(); });
     $('btn-add-audio-shortcut').addEventListener('click', function () {
       activateTab('audio');
@@ -1754,7 +2241,12 @@
     $('btn-remove-audio').addEventListener('click', removeMusicTrack);
 
     $('studio-video-input').addEventListener('change', function (e) {
-      addVideoFiles(e.target.files);
+      addMediaFiles(e.target.files, 'video');
+      e.target.value = '';
+    });
+
+    $('studio-image-input').addEventListener('change', function (e) {
+      addMediaFiles(e.target.files, 'image');
       e.target.value = '';
     });
 
@@ -1774,24 +2266,10 @@
     dropZone.addEventListener('drop', function (e) {
       e.preventDefault();
       dropZone.classList.remove('is-dragging');
-      if (e.dataTransfer && e.dataTransfer.files) addVideoFiles(e.dataTransfer.files);
+      if (e.dataTransfer && e.dataTransfer.files) addMediaFiles(e.dataTransfer.files);
     });
 
-    // Clip Trim, Rotate, Flip, Duplicate
-    $('clip-trim-start').addEventListener('input', function () {
-      var clip = getSelectedClip();
-      if (!clip) return;
-      clip.trimStart = clamp(this.value, 0, Math.max(0, clip.trimEnd - 0.1));
-      recomputeTimeline();
-      renderPreviewAt(state.currentTime);
-    });
-    $('clip-trim-end').addEventListener('input', function () {
-      var clip = getSelectedClip();
-      if (!clip) return;
-      clip.trimEnd = clamp(this.value, clip.trimStart + 0.1, clip.duration);
-      recomputeTimeline();
-      renderPreviewAt(state.currentTime);
-    });
+    // Clip Rotate, Flip, Duplicate (Trimming handled directly on timeline layer handles)
     $('btn-clip-rotate').addEventListener('click', function () {
       var clip = getSelectedClip();
       if (!clip) return;
@@ -2000,18 +2478,40 @@
     });
 
     var ruler = $('timeline-ruler');
+    var playheadCap = $('playhead-drag-cap');
+    var videoLaneEl = $('video-track-lane');
+    var audioLaneEl = $('audio-track-lane');
+
     function seekFromPointer(clientX) {
       var rect = ruler.getBoundingClientRect();
       var x = clamp(clientX - rect.left, 0, rect.width);
       var t = x / state.zoomPxPerSec;
       renderPreviewAt(t);
     }
+
     var draggingRuler = false;
-    ruler.addEventListener('mousedown', function (e) {
+    function beginPlayheadScrub(e) {
+      if (dragOp) return;
+      e.preventDefault();
       if (state.playing) pausePlayback();
       draggingRuler = true;
       seekFromPointer(e.clientX);
-    });
+    }
+
+    ruler.addEventListener('mousedown', beginPlayheadScrub);
+    if (playheadCap) playheadCap.addEventListener('mousedown', beginPlayheadScrub);
+    if (videoLaneEl) {
+      videoLaneEl.addEventListener('mousedown', function (e) {
+        if (e.target === videoLaneEl) beginPlayheadScrub(e);
+      });
+    }
+    if (audioLaneEl) {
+      audioLaneEl.addEventListener('mousedown', function (e) {
+        if (e.target === audioLaneEl || (e.target.classList && e.target.classList.contains('vs-audio-empty-hint'))) {
+          beginPlayheadScrub(e);
+        }
+      });
+    }
     window.addEventListener('mousemove', function (e) {
       if (draggingRuler) seekFromPointer(e.clientX);
     });
@@ -2037,6 +2537,21 @@
         e.preventDefault();
         if (state.playing) pausePlayback();
         renderPreviewAt(state.totalDuration);
+      }
+    });
+
+    window.addEventListener('keydown', function (e) {
+      if (state.processing) return;
+      var tag = e.target && e.target.tagName ? e.target.tagName.toLowerCase() : '';
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || (e.target && e.target.isContentEditable)) {
+        return;
+      }
+      if (e.code === 'Space' && (!e.target || e.target.tagName.toLowerCase() !== 'button')) {
+        e.preventDefault();
+        togglePlayback();
+      } else if ((e.key === 'Delete' || e.key === 'Backspace') && state.selectedClipId) {
+        e.preventDefault();
+        deleteClipById(state.selectedClipId);
       }
     });
 
