@@ -3171,7 +3171,7 @@
         var selEngine = document.createElement('select');
         selEngine.id = 'removebg-engine-select';
         selEngine.innerHTML =
-          '<option value="removebg-api">Remove.bg AI (Foto &amp; Objek)</option>' +
+          '<option value="removebg-api">AI Cloud (Poof.bg · Foto &amp; Objek)</option>' +
           '<option value="local-chroma">Lokal Browser (Gratis · SS/Polos)</option>';
         lblEngine.appendChild(selEngine);
 
@@ -3230,7 +3230,7 @@
         var rbgNote = document.createElement('div');
         rbgNote.className = 'option-group note-options';
         rbgNote.style.gridColumn = '1 / -1';
-        rbgNote.innerHTML = '<span>ℹ</span><p id="removebg-status-note">Pilih <strong>Remove.bg AI</strong> untuk foto orang atau objek kompleks, dan <strong>Lokal Browser (Gratis)</strong> untuk screenshot atau gambar berlatar polos.</p>';
+        rbgNote.innerHTML = '<span>ℹ</span><p id="removebg-status-note">Pilih <strong>AI Cloud (Poof.bg)</strong> untuk foto orang atau objek kompleks, dan <strong>Lokal Browser (Gratis)</strong> untuk screenshot atau gambar berlatar polos.</p>';
 
         var syncRbgOptionState = function () {
           var isLocal = selEngine.value === 'local-chroma';
@@ -3250,7 +3250,7 @@
             var noteEl = document.getElementById('removebg-status-note');
             if (!noteEl) return;
             if (data && data.configured) {
-              noteEl.innerHTML = '<strong>Remove.bg AI</strong> membersihkan foto orang, produk, dan objek kompleks secara otomatis. Gunakan <strong>Lokal Browser (Gratis)</strong> untuk screenshot atau gambar berlatar warna polos langsung di perangkat Anda.';
+              noteEl.innerHTML = '<strong>AI Cloud (Poof.bg)</strong> membersihkan foto orang, produk, dan objek kompleks secara otomatis. Gunakan <strong>Lokal Browser (Gratis)</strong> untuk screenshot atau gambar berlatar warna polos langsung di perangkat Anda.';
             } else {
               selEngine.value = 'local-chroma';
               syncRbgOptionState();
@@ -3260,7 +3260,7 @@
           .catch(function () {
             var noteEl = document.getElementById('removebg-status-note');
             if (noteEl) {
-              noteEl.innerHTML = '<strong>Lokal Browser (Gratis)</strong> memproses screenshot dan latar polos langsung di perangkat Anda, sedangkan <strong>Remove.bg AI</strong> dirancang untuk foto orang atau objek kompleks.';
+              noteEl.innerHTML = '<strong>Lokal Browser (Gratis)</strong> memproses screenshot dan latar polos langsung di perangkat Anda, sedangkan <strong>AI Cloud (Poof.bg)</strong> dirancang untuk foto orang atau objek kompleks.';
             }
           });
 
@@ -5048,9 +5048,9 @@
     var json = await res.json().catch(function () { return {}; });
     if (!res.ok || json.status !== 'success' || !json.imageBase64) {
       if (json.status === 'missing_key') {
-        throw new Error('Mode Remove.bg AI sedang tidak tersedia. Silakan gunakan Mode Lokal Browser (Gratis) untuk memproses gambar ini.');
+        throw new Error('Mode AI Cloud sedang tidak tersedia. Silakan gunakan Mode Lokal Browser (Gratis) untuk memproses gambar ini.');
       }
-      throw new Error(json.message || 'Gagal menghapus latar belakang dengan Mode AI.');
+      throw new Error(json.message || 'Gagal menghapus latar belakang dengan Mode AI Cloud.');
     }
 
     var binary = atob(json.imageBase64);
@@ -5060,12 +5060,13 @@
     }
     var outBlob = new Blob([bytes], { type: 'image/png' });
     var baseName = String(file.name || 'gambar').replace(/\.[^.]+$/, '');
+    var providerLabel = json.provider === 'poof' ? 'AI Cloud (Poof.bg)' : 'AI Cloud';
     return {
       blob: outBlob,
       filename: baseName + '_nobg.png',
       sourceName: file.name,
       isTransparentCutout: !bgColor || bgColor === 'transparent',
-      note: 'Remove.bg AI' + (bgColor && bgColor !== 'transparent' ? ' · Latar ' + bgColor : ' · Transparan')
+      note: providerLabel + (bgColor && bgColor !== 'transparent' ? ' · Latar ' + bgColor : ' · Transparan')
     };
   }
 
