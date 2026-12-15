@@ -1,30 +1,77 @@
 {
-  "id": "./",
+  "id": "/",
   "name": "AliDev File Studio",
-  "short_name": "AliDev Studio",
-  "description": "Konversi dan kompres file secara lokal di perangkat.",
-  "start_url": "./",
-  "scope": "./",
+  "short_name": "AliDev",
+  "description": "Ruang kerja konversi gambar, PDF, dokumen Word, ZIP, hapus background, Video Studio, dan AI Sumarice langsung di browser.",
+  "start_url": "/",
+  "scope": "/",
   "display": "standalone",
   "orientation": "any",
+  "theme_color": "#6553e8",
   "background_color": "#f8f7fb",
-  "theme_color": "#131228",
-  "categories": [
-    "productivity",
-    "utilities"
-  ],
+  "categories": ["utilities", "productivity", "photo"],
   "icons": [
     {
-      "src": "app-icon-192.png",
+      "src": "/pwa-192x192.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "app-icon-512.png",
+      "src": "/pwa-512x512.png",
       "sizes": "512x512",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/app-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
     }
-  ]
+  ],
+  "share_target": {
+    "action": "/?share-target=1",
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "params": {
+      "title": "title",
+      "text": "text",
+      "url": "url",
+      "files": [
+        {
+          "name": "shared_files",
+          "accept": [
+            "image/jpeg",
+            "image/png",
+            "image/webp",
+            "application/pdf",
+            "video/mp4",
+            "video/webm",
+            "audio/*",
+            "text/plain",
+            "application/zip",
+            "application/x-zip-compressed",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            ".jpg",
+            ".jpeg",
+            ".png",
+            ".webp",
+            ".pdf",
+            ".mp4",
+            ".webm",
+            ".zip",
+            ".docx",
+            ".txt"
+          ]
+        }
+      ]
+    }
+  }
 }
