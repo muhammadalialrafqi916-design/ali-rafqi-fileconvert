@@ -782,3 +782,252 @@ body.dark-theme { --ink: #f1eff8; --ink-soft: #d3cedf; --muted: #aaa5bb; --paper
     display: none !important;
   }
 }
+
+/* Google Sign-In Button & Divider */
+.google-oauth-button {
+  width: 100%;
+  min-height: 46px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: .72rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: #ffffff;
+  color: var(--ink);
+  font-size: .82rem;
+  font-weight: 800;
+  box-shadow: 0 4px 12px rgba(23, 21, 41, .05);
+  transition: transform .18s, border-color .18s, box-shadow .18s, background .18s;
+}
+.google-oauth-button:hover:not(:disabled) {
+  transform: translateY(-1px);
+  border-color: var(--purple);
+  box-shadow: 0 8px 18px rgba(101, 83, 232, .12);
+}
+.google-oauth-button:disabled {
+  opacity: .65;
+  cursor: wait;
+}
+.dark-theme .google-oauth-button {
+  background: #282442;
+  border-color: #464063;
+  color: #f4f2ff;
+}
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+  margin: 1rem 0;
+  color: var(--muted);
+  font-size: .68rem;
+  font-weight: 700;
+}
+.auth-divider::before,
+.auth-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+
+/* Remove Background Tool Icon & Options */
+.removebg-icon {
+  color: #5b43d6;
+  background: #ebe6ff;
+}
+.dark-theme .removebg-icon {
+  color: #cfc6ff;
+  background: #332c5e;
+}
+.removebg-checker-preview {
+  background-color: #ffffff;
+  background-image:
+    linear-gradient(45deg, rgba(101, 83, 232, 0.13) 25%, transparent 25%),
+    linear-gradient(-45deg, rgba(101, 83, 232, 0.13) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, rgba(101, 83, 232, 0.13) 75%),
+    linear-gradient(-45deg, transparent 75%, rgba(101, 83, 232, 0.13) 75%);
+  background-size: 16px 16px;
+  background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+}
+.dark-theme .removebg-checker-preview {
+  background-color: #19162b;
+  background-image:
+    linear-gradient(45deg, rgba(255, 255, 255, 0.08) 25%, transparent 25%),
+    linear-gradient(-45deg, rgba(255, 255, 255, 0.08) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, rgba(255, 255, 255, 0.08) 75%),
+    linear-gradient(-45deg, transparent 75%, rgba(255, 255, 255, 0.08) 75%);
+}
+
+/* Web Share Target Banners */
+.share-pending-banner,
+.share-received-banner {
+  margin-bottom: 1rem;
+  padding: .8rem .95rem;
+  border: 1px solid #cbc3f6;
+  border-radius: 12px;
+  background: var(--purple-wash);
+  color: var(--ink);
+}
+.share-pending-banner strong,
+.share-received-copy strong {
+  display: block;
+  font-size: .78rem;
+  color: var(--purple-dark);
+}
+.share-pending-banner p,
+.share-received-copy p {
+  margin: .22rem 0 0;
+  font-size: .72rem;
+  line-height: 1.45;
+  color: var(--ink-soft);
+}
+.share-received-banner {
+  margin-top: 1rem;
+  margin-bottom: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+}
+.share-received-actions {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  flex-wrap: wrap;
+}
+.dark-theme .share-pending-banner,
+.dark-theme .share-received-banner {
+  background: #2c274d;
+  border-color: #4f4685;
+}
+.dark-theme .share-pending-banner strong,
+.dark-theme .share-received-copy strong {
+  color: #cfc6ff;
+}
+
+/* Save to Google Drive Buttons in Results */
+.results-header-actions {
+  display: flex;
+  align-items: center;
+  gap: .55rem;
+  flex-wrap: wrap;
+}
+.gdrive-save-btn {
+  border: 1px solid #c6d8fb;
+  background: #eef4ff;
+  color: #1c53b8;
+}
+.gdrive-save-btn:hover:not(:disabled) {
+  background: #dce9ff;
+  color: #16449b;
+}
+.gdrive-save-btn.is-saved {
+  border-color: #bfe4c6;
+  background: #effdf1;
+  color: #28653b;
+}
+.dark-theme .gdrive-save-btn {
+  border-color: #365285;
+  background: #1f2b44;
+  color: #9ec0ff;
+}
+.dark-theme .gdrive-save-btn:hover:not(:disabled) {
+  background: #283859;
+}
+.dark-theme .gdrive-save-btn.is-saved {
+  border-color: #376348;
+  background: #1b3a28;
+  color: #a9efb8;
+}
+.gdrive-save-all-btn {
+  border-color: #9bbdf9;
+  color: #1c53b8;
+}
+.dark-theme .gdrive-save-all-btn {
+  border-color: #416299;
+  color: #9ec0ff;
+}
+
+/* Support / Saweria Card matching Dashboard Brand */
+.support-alidev-section {
+  margin-top: 2rem;
+  margin-bottom: 1.5rem;
+}
+.support-alidev-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.25rem;
+  padding: 1.25rem 1.35rem;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--card);
+  box-shadow: 0 9px 22px rgba(38, 31, 77, .035);
+}
+.support-alidev-left {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  flex: 1 1 320px;
+  min-width: 0;
+}
+.support-brand {
+  flex: 0 0 auto;
+  padding-right: 1rem;
+  border-right: 1px solid var(--line);
+}
+.support-alidev-copy h3 {
+  margin: 0 0 .25rem;
+  font-size: .92rem;
+  font-weight: 800;
+  color: var(--ink);
+}
+.support-alidev-copy p {
+  margin: 0;
+  font-size: .74rem;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.support-alidev-actions {
+  flex: 0 0 auto;
+}
+.support-saweria-btn {
+  text-decoration: none;
+  white-space: nowrap;
+}
+.dark-theme .support-alidev-card {
+  background: rgba(33, 30, 54, .86);
+}
+.pwa-guide-body {
+  padding: 1rem 0;
+  font-size: .82rem;
+  line-height: 1.6;
+  color: var(--ink-soft);
+}
+.pwa-guide-steps {
+  margin: .65rem 0 0;
+  padding-left: 1.2rem;
+  display: grid;
+  gap: .45rem;
+}
+@media (max-width: 640px) {
+  .support-alidev-left {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .support-brand {
+    padding-right: 0;
+    padding-bottom: .7rem;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .support-alidev-actions,
+  .support-saweria-btn {
+    width: 100%;
+  }
+}
+
