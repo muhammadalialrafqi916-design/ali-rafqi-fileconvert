@@ -61,9 +61,9 @@
       accept: 'image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp', extensions: ['jpg', 'jpeg', 'png', 'webp'], maxFiles: 15, runLabel: 'Proses Gambar'
     },
     'remove-bg': {
-      marker: 'HAPUS BACKGROUND', title: 'Hapus Background Gambar & SS', description: 'Hilangkan latar belakang foto, logo, atau screenshot menjadi PNG transparan atau warna solid.',
+      marker: 'HAPUS LATAR BELAKANG', title: 'Hapus Latar Belakang', description: 'Hilangkan latar belakang foto, logo, atau screenshot menjadi PNG transparan atau warna solid.',
       dropTitle: 'Tarik gambar atau screenshot ke sini', requirements: 'atau pilih dari perangkat · JPG, PNG, WebP · maksimal 5 file',
-      accept: 'image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp', extensions: ['jpg', 'jpeg', 'png', 'webp'], maxFiles: 5, runLabel: 'Hapus Background'
+      accept: 'image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp', extensions: ['jpg', 'jpeg', 'png', 'webp'], maxFiles: 5, runLabel: 'Hapus Latar Belakang'
     },
     'pdf-images': {
       marker: 'PDF → GAMBAR', title: 'PDF ke gambar', description: 'Render halaman PDF menjadi gambar PNG atau JPG.',
@@ -3230,7 +3230,7 @@
         var rbgNote = document.createElement('div');
         rbgNote.className = 'option-group note-options';
         rbgNote.style.gridColumn = '1 / -1';
-        rbgNote.innerHTML = '<span>ℹ</span><p id="removebg-status-note">Memeriksa ketersediaan layanan Remove.bg AI di server…</p>';
+        rbgNote.innerHTML = '<span>ℹ</span><p id="removebg-status-note">Pilih <strong>Remove.bg AI</strong> untuk foto orang atau objek kompleks, dan <strong>Lokal Browser (Gratis)</strong> untuk screenshot atau gambar berlatar polos.</p>';
 
         var syncRbgOptionState = function () {
           var isLocal = selEngine.value === 'local-chroma';
@@ -3250,17 +3250,17 @@
             var noteEl = document.getElementById('removebg-status-note');
             if (!noteEl) return;
             if (data && data.configured) {
-              noteEl.innerHTML = '<strong>Remove.bg AI aktif</strong> untuk foto kompleks, atau gunakan <strong>Lokal Browser Gratis</strong> untuk screenshot dan latar warna polos.';
+              noteEl.innerHTML = '<strong>Remove.bg AI</strong> membersihkan foto orang, produk, dan objek kompleks secara otomatis. Gunakan <strong>Lokal Browser (Gratis)</strong> untuk screenshot atau gambar berlatar warna polos langsung di perangkat Anda.';
             } else {
               selEngine.value = 'local-chroma';
               syncRbgOptionState();
-              noteEl.innerHTML = 'API Key Remove.bg (<code>REMOVE_BG_API_KEY</code>) belum dipasang di Vercel, jadi mode otomatis memakai <strong>Lokal Browser Gratis</strong> untuk screenshot &amp; latar polos. Tambahkan key Remove.bg kapan saja untuk mengaktifkan mode AI.';
+              noteEl.innerHTML = '<strong>Lokal Browser (Gratis)</strong> menghapus latar screenshot dan gambar berlatar warna polos langsung di perangkat Anda. Sesuaikan <strong>Toleransi Warna Latar</strong> untuk hasil tepi gambar yang lebih rapi.';
             }
           })
           .catch(function () {
             var noteEl = document.getElementById('removebg-status-note');
             if (noteEl) {
-              noteEl.textContent = 'Pilih Remove.bg AI (butuh REMOVE_BG_API_KEY di server) atau Lokal Browser Gratis untuk screenshot berlatar polos.';
+              noteEl.innerHTML = '<strong>Lokal Browser (Gratis)</strong> memproses screenshot dan latar polos langsung di perangkat Anda, sedangkan <strong>Remove.bg AI</strong> dirancang untuk foto orang atau objek kompleks.';
             }
           });
 
@@ -5047,7 +5047,10 @@
 
     var json = await res.json().catch(function () { return {}; });
     if (!res.ok || json.status !== 'success' || !json.imageBase64) {
-      throw new Error(json.message || 'Gagal menghapus background lewat Remove.bg API.');
+      if (json.status === 'missing_key') {
+        throw new Error('Mode Remove.bg AI sedang tidak tersedia. Silakan gunakan Mode Lokal Browser (Gratis) untuk memproses gambar ini.');
+      }
+      throw new Error(json.message || 'Gagal menghapus latar belakang dengan Mode AI.');
     }
 
     var binary = atob(json.imageBase64);
