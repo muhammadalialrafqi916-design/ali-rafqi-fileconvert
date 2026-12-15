@@ -11,6 +11,7 @@
   var THEME_KEY = 'aliRafqiFileStudio.theme.v1';
   var SESSION_ONLY_KEY = 'aliRafqiFileStudio.sessionOnly.v1';
   var SESSION_ALIVE_KEY = 'aliRafqiFileStudio.sessionAlive.v1';
+  var AUTH_GUARD_KEY = 'aliRafqiFileStudio.authGuard.v1';
   var PDF_WORKER_URL = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
   var MAX_FILE_SIZE = 80 * 1024 * 1024;
   var MAX_TOTAL_SIZE = 200 * 1024 * 1024;
@@ -30,6 +31,37 @@
   var authLockedUntil = 0;
   var shareTimestamps = [];
   var shareDedupCache = Object.create(null);
+
+  function loadPersistedAuthGuard(now) {
+    try {
+      var raw = localStorage.getItem(AUTH_GUARD_KEY);
+      if (!raw) return;
+      var parsed = JSON.parse(raw);
+      if (parsed && Array.isArray(parsed.attempts)) {
+        authAttempts = parsed.attempts.filter(function (ts) {
+          return typeof ts === 'number' && isFinite(ts) && ts > now - AUTH_BURST_WINDOW_MS;
+        });
+      }
+      if (parsed && typeof parsed.lockedUntil === 'number' && isFinite(parsed.lockedUntil)) {
+        authLockedUntil = parsed.lockedUntil > now ? parsed.lockedUntil : 0;
+      }
+    } catch (e) {}
+  }
+
+  function savePersistedAuthGuard() {
+    try {
+      localStorage.setItem(AUTH_GUARD_KEY, JSON.stringify({
+        attempts: authAttempts.slice(-10),
+        lockedUntil: authLockedUntil
+      }));
+    } catch (e) {}
+  }
+
+  function clearPersistedAuthGuard() {
+    authAttempts = [];
+    authLockedUntil = 0;
+    try { localStorage.removeItem(AUTH_GUARD_KEY); } catch (e) {}
+  }
 
   var toastQueue = [];
   var toastVisible = false;
@@ -249,16 +281,49 @@
     var rawUrl = (typeof window !== 'undefined' && typeof window.ALIDEV_SAWERIA_URL === 'string')
       ? window.ALIDEV_SAWERIA_URL.trim()
       : '';
-    if (/^https:\/\/(www\.)?saweria\.co\/[a-zA-Z0-9._-]+/i.test(rawUrl)) {
+    if (/^https:\/\/(www\.)?saweria\.co\/[a-zA-Z0-9._-]{2,64}\/?$/i.test(rawUrl)) {
       linkEl.href = rawUrl;
     }
   }
 
+  function consumeOAuthRedirectErrorIfAny() {
+    try {
+      var u = new URL(window.location.href);
+      var qErr = u.searchParams.get('error_description') || u.searchParams.get('error');
+      var hParams = new URLSearchParams((u.hash || '').replace(/^#/, ''));
+      var hErr = hParams.get('error_description') || hParams.get('error');
+      var rawErr = qErr || hErr;
+      if (rawErr) {
+        setAuthMessage('Proses masuk Google dibatalkan atau gagal: ' + String(rawErr).slice(0, 140), false);
+        u.searchParams.delete('error');
+        u.searchParams.delete('error_description');
+        u.searchParams.delete('error_code');
+        window.history.replaceState({}, document.title, u.pathname + u.search);
+      }
+    } catch (e) {}
+  }
+
   async function initializeApplication() {
+    loadPersistedAuthGuard(Date.now());
     initializeTurnstileIfConfigured();
     preloadGoogleDrivePicker();
+    consumeOAuthRedirectErrorIfAny();
     if (supabaseClient && supabaseClient.auth && typeof supabaseClient.auth.onAuthStateChange === 'function') {
       supabaseClient.auth.onAuthStateChange(function (eventName, session) {
+        if (eventName === 'SIGNED_OUT') {
+          if (state.currentUser) {
+            state.currentUser = null;
+            state.sharedLinks = [];
+            state.pendingShareResult = null;
+            state.aiFiles = [];
+            shareDedupCache = Object.create(null);
+            shareTimestamps = [];
+            if (el['studio-shell']) el['studio-shell'].hidden = true;
+            if (el['auth-screen']) el['auth-screen'].hidden = false;
+            showToast('Sesi Anda telah keluar.', 'info');
+          }
+          return;
+        }
         if ((eventName === 'SIGNED_IN' || eventName === 'TOKEN_REFRESHED') && session && session.user && !state.currentUser) {
           restoreSession().catch(function () {});
         }
@@ -336,7 +401,6 @@
         options: {
           redirectTo: redirectUrl,
           queryParams: {
-            access_type: 'offline',
             prompt: 'select_account'
           }
         }
@@ -1032,7 +1096,18 @@
 
   function loadExternalScriptOnce(src) {
     return new Promise(function (resolve, reject) {
-      var existing = document.querySelector('script[src="' + src + '"]');
+      if (typeof src !== 'string' || !/^https:\/\/(accounts\.google\.com|apis\.google\.com)\//i.test(src)) {
+        reject(new Error('Sumber skrip eksternal tidak diizinkan.'));
+        return;
+      }
+      var existing = null;
+      var allScripts = document.querySelectorAll('script[src]');
+      for (var i = 0; i < allScripts.length; i++) {
+        if (allScripts[i].getAttribute('src') === src || allScripts[i].src === src) {
+          existing = allScripts[i];
+          break;
+        }
+      }
       if (existing) {
         if (existing.dataset.loaded === '1') { resolve(); return; }
         existing.addEventListener('load', function () { resolve(); }, { once: true });
@@ -1216,13 +1291,25 @@
   function getGooglePickerOrigin() {
     if (window.location.ancestorOrigins && window.location.ancestorOrigins.length > 0) {
       var topOrigin = String(window.location.ancestorOrigins[window.location.ancestorOrigins.length - 1] || '').trim();
-      if (/^https?:\/\//i.test(topOrigin)) return topOrigin;
+      try {
+        var parsedTop = new URL(topOrigin);
+        if (
+          parsedTop.origin === window.location.origin ||
+          /(^|\.)(google\.com|scf\.usercontent\.goog)$/i.test(parsedTop.hostname)
+        ) {
+          return parsedTop.origin;
+        }
+      } catch (e) {}
     }
-    return window.location.protocol + '//' + window.location.host;
+    return window.location.origin || (window.location.protocol + '//' + window.location.host);
   }
 
   async function downloadPickedDriveFiles(docs) {
     if (!docs || !docs.length) return;
+    if (!gdriveAccessToken) {
+      showToast('Token Google Drive tidak tersedia. Silakan masuk ulang.', 'error');
+      return;
+    }
     setGdriveTriggerBusy(true, 'Mengimpor file…');
     var tool = tools[state.selectedTool];
     var preferPdf = Boolean(tool && tool.extensions && tool.extensions.indexOf('pdf') !== -1);
@@ -1248,12 +1335,25 @@
             failedCount++;
             continue;
           }
-          var blob = await res.blob();
-          if (!blob || blob.size <= 0 || blob.size > MAX_FILE_SIZE) {
+          var declaredLen = Number(res.headers.get('content-length') || 0);
+          if (declaredLen > MAX_FILE_SIZE) {
             failedCount++;
             continue;
           }
-          var finalMime = (blob.type && blob.type !== 'application/octet-stream') ? blob.type : spec.mimeType;
+          var blob = await res.blob();
+          var finalMime = (blob && blob.type && blob.type !== 'application/octet-stream') ? blob.type : spec.mimeType;
+          var mimeLower = String(finalMime || '').toLowerCase();
+          if (
+            !blob ||
+            blob.size <= 0 ||
+            blob.size > MAX_FILE_SIZE ||
+            mimeLower.indexOf('text/html') !== -1 ||
+            mimeLower.indexOf('javascript') !== -1 ||
+            mimeLower.indexOf('svg') !== -1
+          ) {
+            failedCount++;
+            continue;
+          }
           imported.push(new File([blob], spec.filename, { type: finalMime || 'application/octet-stream' }));
         } catch (err) {
           failedCount++;
@@ -1631,6 +1731,10 @@
   }
 
   async function saveResultToGoogleDrive(index, buttonEl) {
+    if (!state.currentUser) {
+      showToast('Masuk ke Studio terlebih dahulu untuk menyimpan ke Google Drive.', 'error');
+      return;
+    }
     var result = state.results[index];
     if (!result || !result.blob) return;
 
@@ -1672,6 +1776,10 @@
   }
 
   async function saveAllResultsToGoogleDrive() {
+    if (!state.currentUser) {
+      showToast('Masuk ke Studio terlebih dahulu untuk menyimpan ke Google Drive.', 'error');
+      return;
+    }
     if (!state.results.length) return;
     var btn = el['save-all-gdrive'];
     var prevText = btn ? btn.textContent : 'Simpan Semua ke Drive';
@@ -1742,7 +1850,22 @@
         var req = store.getAll();
         req.onsuccess = function () {
           try { db.close(); } catch (e) {}
-          resolve(Array.isArray(req.result) ? req.result : []);
+          var all = Array.isArray(req.result) ? req.result : [];
+          var now = Date.now();
+          var expiredIds = [];
+          var fresh = [];
+          for (var i = 0; i < all.length; i++) {
+            var b = all[i];
+            if (!b || !b.receivedAt || (now - b.receivedAt) > (24 * 60 * 60 * 1000)) {
+              if (b && b.id) expiredIds.push(b.id);
+            } else {
+              fresh.push(b);
+            }
+          }
+          if (expiredIds.length) {
+            deletePendingPwaShareIds(expiredIds);
+          }
+          resolve(fresh);
         };
         req.onerror = function () {
           try { db.close(); } catch (e) {}
@@ -1894,6 +2017,7 @@
     if (!('serviceWorker' in navigator)) return;
     if (!window.isSecureContext) return;
     navigator.serviceWorker.addEventListener('message', function (event) {
+      if (event.origin && event.origin !== window.location.origin) return;
       if (event.data && event.data.type === 'ALIDEV_SHARE_RECEIVED') {
         if (state.currentUser) consumePendingPwaShareIfLoggedIn();
         else checkPendingPwaShareOnBoot();
@@ -1986,6 +2110,24 @@
     if (el['auth-form']) el['auth-form'].classList.toggle('loading', isLoading);
   }
 
+  var DISPOSABLE_EMAIL_DOMAINS = [
+    '10minutemail.com', '10minutemail.net', 'tempmail.com', 'temp-mail.org', 'temp-mail.io',
+    'guerrillamail.com', 'guerrillamail.net', 'guerrillamail.org', 'mailinator.com',
+    'yopmail.com', 'yopmail.fr', 'trashmail.com', 'sharklasers.com', 'getnada.com',
+    'dispostable.com', 'mohmal.com', 'maildrop.cc', 'throwawaymail.com', 'fakeinbox.com', 'mintemail.com'
+  ];
+
+  var WEAK_SIGNUP_PASSWORDS = [
+    '12345678', '123456789', '1234567890', 'password', 'password123',
+    'qwerty123', 'admin123', 'alidev123', 'abcdefgh', '11111111', '00000000'
+  ];
+
+  function isVerifiedSessionUser(user) {
+    if (!user || !user.id) return false;
+    if (user.app_metadata && user.app_metadata.provider === 'google') return true;
+    return Boolean(user.email_confirmed_at || user.confirmed_at);
+  }
+
   function isValidAuthEmail(rawEmail, isSignup) {
     var email = String(rawEmail || '').trim().toLowerCase();
     if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) || email.length > 254) {
@@ -1996,13 +2138,23 @@
       return { valid: false, reason: 'Domain email tidak valid.' };
     }
     var parts = domain.split('.');
-    var primaryLabel = parts[0] || '';
     var tld = parts[parts.length - 1] || '';
     if (!/^[a-z]{2,24}$/.test(tld)) {
       return { valid: false, reason: 'Akhiran domain email tidak valid.' };
     }
-    if (isSignup && /^\d+$/.test(primaryLabel)) {
-      return { valid: false, reason: 'Gunakan email asli dengan domain yang valid (bukan domain angka).' };
+    if (isSignup) {
+      for (var d = 0; d < DISPOSABLE_EMAIL_DOMAINS.length; d++) {
+        var blocked = DISPOSABLE_EMAIL_DOMAINS[d];
+        if (domain === blocked || domain.slice(-(blocked.length + 1)) === '.' + blocked) {
+          return { valid: false, reason: 'Email sementara/disposable tidak diizinkan. Gunakan email aktif permanen Anda.' };
+        }
+      }
+      for (var p = 0; p < parts.length; p++) {
+        var lbl = parts[p] || '';
+        if (!lbl || /^\d+$/.test(lbl) || /^\d+-\d+$/.test(lbl)) {
+          return { valid: false, reason: 'Gunakan email asli dengan domain yang valid (bukan domain angka).' };
+        }
+      }
     }
     return { valid: true };
   }
@@ -2042,8 +2194,9 @@
       return;
     }
 
-    // 2. Proteksi rate-limit & lockout lokal dari percobaan bertubi-tubi
+    // 2. Proteksi rate-limit & lockout lokal (tersimpan lintas refresh) dari percobaan bertubi-tubi
     var now = Date.now();
+    loadPersistedAuthGuard(now);
     if (authLockedUntil > now) {
       var waitSec = Math.max(1, Math.ceil((authLockedUntil - now) / 1000));
       finishAuthError(null, 'Terlalu banyak percobaan masuk/daftar. Tunggu ' + waitSec + ' detik sebelum mencoba lagi.');
@@ -2052,10 +2205,12 @@
     authAttempts = authAttempts.filter(function (ts) { return ts > now - AUTH_BURST_WINDOW_MS; });
     if (authAttempts.length >= AUTH_MAX_BURST) {
       authLockedUntil = now + AUTH_COOLDOWN_MS;
+      savePersistedAuthGuard();
       finishAuthError(null, 'Terlalu banyak percobaan dalam 2 menit terakhir. Tunggu 60 detik sebelum mencoba lagi.');
       return;
     }
     authAttempts.push(now);
+    savePersistedAuthGuard();
 
     setFormLoading(true);
 
@@ -2077,6 +2232,22 @@
       return;
     }
 
+    if (isRegister) {
+      if (WEAK_SIGNUP_PASSWORDS.indexOf(pass.toLowerCase()) !== -1) {
+        finishAuthError(passEl, 'Kata sandi terlalu umum. Gunakan kombinasi kata sandi yang lebih kuat.');
+        return;
+      }
+      if (!/[a-zA-Z]/.test(pass) || !/[\d\W_]/.test(pass)) {
+        finishAuthError(passEl, 'Kata sandi pendaftaran wajib menggabungkan huruf serta angka atau simbol.');
+        return;
+      }
+      var localPart = email.split('@')[0] || '';
+      if (localPart.length >= 4 && pass.toLowerCase().indexOf(localPart) !== -1) {
+        finishAuthError(passEl, 'Kata sandi tidak boleh sama atau mengandung nama email Anda.');
+        return;
+      }
+    }
+
     try {
       if (isRegister) {
         if (!dName) { finishAuthError(dNameEl, 'Nama lengkap diperlukan.'); return; }
@@ -2093,7 +2264,10 @@
         if (authResp.error) throw authResp.error;
 
         // Jika Supabase Confirm Email ON, session bernilai null -> JANGAN masuk Studio dulu & JANGAN upsert profil sebelum verifikasi!
-        if (!authResp.data || !authResp.data.session) {
+        if (!authResp.data || !authResp.data.session || !isVerifiedSessionUser(authResp.data.user)) {
+          if (authResp.data && authResp.data.session) {
+            await supabaseClient.auth.signOut().catch(function () {});
+          }
           setFormLoading(false);
           setAuthMode('login');
           if (el.username) el.username.value = email;
@@ -2126,8 +2300,7 @@
           };
         }
 
-        authAttempts = [];
-        authLockedUntil = 0;
+        clearPersistedAuthGuard();
         finishAuthSuccess(state.currentUser);
       } else {
         var signInPayload = { email: email, password: pass };
@@ -2135,6 +2308,11 @@
 
         var signInResp = await supabaseClient.auth.signInWithPassword(signInPayload);
         if (signInResp.error) throw signInResp.error;
+        if (!signInResp.data || !signInResp.data.user || !isVerifiedSessionUser(signInResp.data.user)) {
+          await supabaseClient.auth.signOut().catch(function () {});
+          finishAuthError(unameEl, 'Email Anda belum terverifikasi. Buka email Anda dan klik tautan verifikasi sebelum masuk.');
+          return;
+        }
 
         var profileResp = await supabaseClient
           .from('user_profiles')
@@ -2168,8 +2346,7 @@
           settings: savedData.settings || {}
         };
 
-        authAttempts = [];
-        authLockedUntil = 0;
+        clearPersistedAuthGuard();
         finishAuthSuccess(state.currentUser);
       }
     } catch (err) {
@@ -2225,6 +2402,11 @@
     if (!session || !session.user) return;
 
     var user = session.user;
+    if (!isVerifiedSessionUser(user)) {
+      await supabaseClient.auth.signOut().catch(function () {});
+      setAuthMessage('Verifikasi email Anda melalui tautan yang dikirim ke kotak masuk sebelum menggunakan Studio.');
+      return;
+    }
     var profileResp = await supabaseClient
       .from('user_profiles')
       .select('*')
@@ -2307,6 +2489,13 @@
     state.aiFiles = [];
     shareDedupCache = Object.create(null);
     shareTimestamps = [];
+    if (
+      gdriveAccessToken &&
+      window.google && window.google.accounts && window.google.accounts.oauth2 &&
+      typeof window.google.accounts.oauth2.revoke === 'function'
+    ) {
+      try { window.google.accounts.oauth2.revoke(gdriveAccessToken, function () {}); } catch (e) {}
+    }
     gdriveAccessToken = '';
     gdriveTokenExpiresAt = 0;
     gdriveTokenClient = null;
@@ -5032,9 +5221,18 @@
       ? (file.type.toLowerCase() === 'image/jpg' ? 'image/jpeg' : file.type.toLowerCase())
       : inferMimeTypeFromFilenameEs5(file.name, 'image/png');
 
+    var headers = { 'Content-Type': 'application/json' };
+    try {
+      var sessionObj = await supabaseClient.auth.getSession();
+      var accessToken = sessionObj && sessionObj.data && sessionObj.data.session && sessionObj.data.session.access_token;
+      if (accessToken) {
+        headers.Authorization = 'Bearer ' + accessToken;
+      }
+    } catch (e) {}
+
     var res = await fetch('/api/remove-bg', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: headers,
       body: JSON.stringify({
         imageBase64: dataUrl,
         mimeType: mimeType,
