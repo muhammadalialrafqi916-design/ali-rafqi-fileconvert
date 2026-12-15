@@ -121,7 +121,13 @@
         var download = document.createElement('a');
         download.className = 'primary-button public-download';
         download.href = safeUrl;
-        download.download = String(file.filename || 'file').replace(/[\\/:*?"<>|]+/g, '_');
+        var cleanDlName = String(file.filename || 'file')
+          .trim()
+          .replace(/^(?:\.\.[/\\])+/, '')
+          .replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_')
+          .replace(/^[._]+/, '')
+          .slice(0, 140) || 'file';
+        download.download = cleanDlName;
         download.target = '_blank';
         download.rel = 'noopener noreferrer';
         var dlLabel = document.createElement('span'); dlLabel.textContent = 'Unduh File';
