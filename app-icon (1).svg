@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="alidevBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#6e5cf0"/>
+      <stop offset="100%" stop-color="#4d3cc6"/>
+    </linearGradient>
+  </defs>
+  <rect x="32" y="32" width="448" height="448" rx="112" fill="url(#alidevBg)"/>
+  <rect x="44" y="44" width="424" height="424" rx="100" fill="none" stroke="#d5d0ff" stroke-opacity="0.28" stroke-width="6"/>
+  <text x="256" y="294" text-anchor="middle" fill="#ffffff" font-family="'DM Mono', 'Courier New', monospace" font-size="184" font-weight="700" letter-spacing="-8">AD</text>
+</svg>
