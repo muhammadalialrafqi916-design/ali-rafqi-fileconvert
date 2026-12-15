@@ -1,10 +1,3 @@
-/**
- * Vercel Serverless Function -> simpan di repo GitHub sebagai: api/remove-bg.js
- * Memanggil API resmi Remove.bg secara aman lewat server tanpa membocorkan API Key ke browser/GitHub.
- *
- * Di Vercel Dashboard -> Project -> Settings -> Environment Variables, tambahkan:
- *   REMOVE_BG_API_KEY = <API Key Anda dari https://www.remove.bg/api>
- */
 export const config = {
   api: {
     bodyParser: {
@@ -32,6 +25,16 @@ function checkAllowedOrigin(req) {
   }
 }
 
+function resolveProvider() {
+  const poofKey = String(process.env.POOF_API_KEY || '').trim();
+  if (poofKey) return { provider: 'poof', apiKey: poofKey };
+
+  const removeBgKey = String(process.env.REMOVE_BG_API_KEY || '').trim();
+  if (removeBgKey) return { provider: 'removebg', apiKey: removeBgKey };
+
+  return null;
+}
+
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store, max-age=0');
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -46,10 +49,13 @@ export default async function handler(req, res) {
     return;
   }
 
-  const apiKey = String(process.env.REMOVE_BG_API_KEY || '').trim();
+  const resolved = resolveProvider();
 
   if (req.method === 'GET') {
-    res.status(200).json({ configured: Boolean(apiKey) });
+    res.status(200).json({
+      configured: Boolean(resolved),
+      provider: resolved ? resolved.provider : 'local',
+    });
     return;
   }
 
@@ -59,11 +65,10 @@ export default async function handler(req, res) {
     return;
   }
 
-  if (!apiKey) {
+  if (!resolved) {
     res.status(503).json({
       status: 'missing_key',
-      message:
-        'API Key Remove.bg (REMOVE_BG_API_KEY) belum diatur di Vercel Environment Variables. Gunakan Mode Lokal Browser atau tambahkan key Remove.bg terlebih dahulu.',
+      message: 'Mode AI Cloud sedang tidak tersedia. Silakan gunakan Mode Lokal Browser (Gratis) untuk memproses gambar.',
     });
     return;
   }
@@ -112,34 +117,53 @@ export default async function handler(req, res) {
       bgColor = candidate.toLowerCase();
     }
 
+    const isPoof = resolved.provider === 'poof';
     const form = new FormData();
-    form.append('image_file', new Blob([new Uint8Array(buffer)], { type: mimeType }), filename);
-    form.append('size', size);
-    form.append('type', subjectType);
-    form.append('format', 'png');
-    if (bgColor) {
-      form.append('bg_color', bgColor.replace('#', ''));
+    const imageBlob = new Blob([new Uint8Array(buffer)], { type: mimeType });
+
+    if (isPoof) {
+      form.append('file', imageBlob, filename);
+      form.append('format', 'png');
+      if (bgColor) {
+        form.append('bg_color', bgColor.replace('#', ''));
+      }
+    } else {
+      form.append('image_file', imageBlob, filename);
+      form.append('size', size);
+      form.append('type', subjectType);
+      form.append('format', 'png');
+      if (bgColor) {
+        form.append('bg_color', bgColor.replace('#', ''));
+      }
     }
 
-    const upstreamRes = await fetch('https://api.remove.bg/v1.0/removebg', {
+    const upstreamUrl = isPoof
+      ? 'https://api.poof.bg/v1/remove'
+      : 'https://api.remove.bg/v1.0/removebg';
+    const upstreamHeaders = isPoof
+      ? { 'x-api-key': resolved.apiKey }
+      : { 'X-Api-Key': resolved.apiKey };
+
+    const upstreamRes = await fetch(upstreamUrl, {
       method: 'POST',
-      headers: { 'X-Api-Key': apiKey },
+      headers: upstreamHeaders,
       body: form,
     });
 
     if (!upstreamRes.ok) {
       const errText = await upstreamRes.text().catch(() => '');
-      let msg = 'Layanan Remove.bg sedang mengalami gangguan.';
+      const serviceName = isPoof ? 'AI Cloud (Poof.bg)' : 'AI Cloud';
+      let msg = `Layanan ${serviceName} sedang mengalami gangguan. Coba lagi nanti atau pakai Mode Lokal Browser (Gratis).`;
       if (upstreamRes.status === 401 || upstreamRes.status === 403) {
-        msg = 'API Key Remove.bg tidak valid. Periksa REMOVE_BG_API_KEY di Vercel.';
+        msg = `Layanan ${serviceName} sedang tidak tersedia sementara. Silakan gunakan Mode Lokal Browser (Gratis).`;
       } else if (upstreamRes.status === 402) {
-        msg = 'Kuota kredit Remove.bg habis. Gunakan Mode Lokal Browser atau isi ulang kuota.';
+        msg = `Kuota bulanan ${serviceName} sedang habis. Gunakan Mode Lokal Browser (Gratis) untuk memproses gambar.`;
       } else if (upstreamRes.status === 429) {
-        msg = 'Permintaan Remove.bg sedang padat. Tunggu sebentar lalu coba lagi.';
+        msg = `Permintaan ${serviceName} sedang padat. Tunggu sebentar lalu coba lagi.`;
       } else if (upstreamRes.status === 400) {
-        msg = /foreground|identify/i.test(errText)
+        msg = /foreground|identify|subject/i.test(errText)
           ? 'Objek utama tidak terdeteksi jelas oleh AI. Coba Mode Lokal Browser untuk latar polos.'
-          : 'Gambar tidak dapat diproses oleh Remove.bg.';
+          : `Gambar tidak dapat diproses oleh ${serviceName}.`;
       }
       res.status(upstreamRes.status === 400 ? 400 : 502).json({ status: 'error', message: msg });
       return;
@@ -148,12 +172,15 @@ export default async function handler(req, res) {
     const outBuf = Buffer.from(await upstreamRes.arrayBuffer());
     res.status(200).json({
       status: 'success',
+      provider: resolved.provider,
       mimeType: 'image/png',
       imageBase64: outBuf.toString('base64'),
-      creditsCharged: upstreamRes.headers.get('X-Credits-Charged') || '',
     });
   } catch (err) {
     console.error('Vercel remove-bg error:', err);
-    res.status(500).json({ status: 'error', message: 'Gagal memproses penghapusan background.' });
+    res.status(500).json({
+      status: 'error',
+      message: 'Gagal memproses penghapusan latar belakang di server.',
+    });
   }
 }
