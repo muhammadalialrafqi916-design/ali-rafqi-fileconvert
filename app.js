@@ -60,6 +60,11 @@
       dropTitle: 'Tarik gambar ke sini', requirements: 'atau pilih dari perangkat · JPG, PNG, WebP · maksimal 15 file',
       accept: 'image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp', extensions: ['jpg', 'jpeg', 'png', 'webp'], maxFiles: 15, runLabel: 'Proses Gambar'
     },
+    'remove-bg': {
+      marker: 'HAPUS BACKGROUND', title: 'Hapus Background Gambar & SS', description: 'Hilangkan latar belakang foto, logo, atau screenshot menjadi PNG transparan atau warna solid.',
+      dropTitle: 'Tarik gambar atau screenshot ke sini', requirements: 'atau pilih dari perangkat · JPG, PNG, WebP · maksimal 5 file',
+      accept: 'image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp', extensions: ['jpg', 'jpeg', 'png', 'webp'], maxFiles: 5, runLabel: 'Hapus Background'
+    },
     'pdf-images': {
       marker: 'PDF → GAMBAR', title: 'PDF ke gambar', description: 'Render halaman PDF menjadi gambar PNG atau JPG.',
       dropTitle: 'Tarik PDF ke sini', requirements: 'atau pilih dari perangkat · PDF · maksimal 4 file',
@@ -136,6 +141,7 @@
 
   document.addEventListener('DOMContentLoaded', function () {
     cacheElements();
+    syncSaweriaSupportLink();
     updateVideoStudioCardVisibility();
     window.addEventListener('resize', updateVideoStudioCardVisibility);
     initializeTheme();
@@ -144,6 +150,7 @@
     bindAiSummarizeEvents(); // Binding fitur khusus AI Sumarice
     configurePdfWorker();
     initializePwa();
+    checkPendingPwaShareOnBoot();
     initializeApplication();
   });
 
@@ -177,13 +184,15 @@
     [
       'auth-screen', 'studio-shell', 'auth-form', 'auth-kicker', 'auth-heading', 'auth-description', 'auth-message',
       'auth-submit', 'auth-submit-label', 'switch-auth-mode', 'switch-copy', 'display-name', 'username', 'password',
-      'auth-website', 'auth-turnstile',
+      'auth-website', 'auth-turnstile', 'google-signin-btn', 'google-signin-label',
+      'share-pending-auth-banner', 'share-pending-auth-text', 'share-received-banner', 'share-received-title', 'share-received-detail', 'share-switch-removebg', 'share-dismiss-banner',
       'remember-device', 'theme-toggle', 'open-history', 'history-count', 'open-settings', 'profile-avatar', 'profile-name',
       'welcome-name', 'settings-avatar', 'settings-name', 'settings-username', 'logout-button', 'delete-local-data',
       'file-picker', 'drop-zone', 'drop-title', 'file-requirements', 'choose-files', 'selected-files', 'selected-file-count',
       'file-list', 'clear-files', 'active-tool-marker', 'workbench-title', 'workbench-description', 'conversion-options',
       'run-conversion', 'run-label', 'work-status', 'progress-wrap', 'progress-label', 'progress-value', 'progress-bar',
-      'results-section', 'result-list', 'download-all', 'history-dialog', 'history-list', 'shared-links-history-list', 'clear-history', 'settings-dialog', 'global-toast',
+      'results-section', 'result-list', 'download-all', 'save-all-gdrive', 'saweria-support-link', 'pwa-ios-dialog',
+      'history-dialog', 'history-list', 'shared-links-history-list', 'clear-history', 'settings-dialog', 'global-toast',
       'share-link-dialog', 'share-create-controls', 'share-expiry-select', 'create-share-link', 'share-link-result', 'share-file-name', 'share-expiry-display', 'share-link-input', 'share-qr-code', 'native-share-link', 'copy-share-link', 'download-qr-png', 'share-link-status',
       'gdrive-dialog', 'open-gdrive-modal', 'launch-gdrive-picker', 'gdrive-picker-status', 'gdrive-link-input', 'fetch-gdrive-file',
       // Elemen UI Navigasi Tampilan & AI Sumarice
@@ -234,9 +243,27 @@
     }
   }
 
+  function syncSaweriaSupportLink() {
+    var linkEl = el['saweria-support-link'];
+    if (!linkEl) return;
+    var rawUrl = (typeof window !== 'undefined' && typeof window.ALIDEV_SAWERIA_URL === 'string')
+      ? window.ALIDEV_SAWERIA_URL.trim()
+      : '';
+    if (/^https:\/\/(www\.)?saweria\.co\/[a-zA-Z0-9._-]+/i.test(rawUrl)) {
+      linkEl.href = rawUrl;
+    }
+  }
+
   async function initializeApplication() {
     initializeTurnstileIfConfigured();
     preloadGoogleDrivePicker();
+    if (supabaseClient && supabaseClient.auth && typeof supabaseClient.auth.onAuthStateChange === 'function') {
+      supabaseClient.auth.onAuthStateChange(function (eventName, session) {
+        if ((eventName === 'SIGNED_IN' || eventName === 'TOKEN_REFRESHED') && session && session.user && !state.currentUser) {
+          restoreSession().catch(function () {});
+        }
+      });
+    }
     try {
       await restoreSession();
     } catch (error) {
@@ -258,6 +285,12 @@
   }
 
   function bindAuthEvents() {
+    if (el['google-signin-btn']) {
+      el['google-signin-btn'].addEventListener('click', function () {
+        signInWithGoogle();
+      });
+    }
+
     var showPassBtn = document.querySelector('.show-password');
     if (showPassBtn) {
       showPassBtn.addEventListener('click', function () {
@@ -285,6 +318,42 @@
         event.preventDefault();
         submitAuthForm();
       });
+    }
+  }
+
+  async function signInWithGoogle() {
+    var btn = el['google-signin-btn'];
+    var lbl = el['google-signin-label'];
+    setAuthMessage('');
+    if (btn) btn.disabled = true;
+    if (lbl) lbl.textContent = 'Menghubungkan ke Google…';
+
+    try {
+      applyRememberDevicePreference();
+      var redirectUrl = window.location.origin + window.location.pathname;
+      var oauthResp = await supabaseClient.auth.signInWithOAuth({
+        provider: 'google',
+        options: {
+          redirectTo: redirectUrl,
+          queryParams: {
+            access_type: 'offline',
+            prompt: 'select_account'
+          }
+        }
+      });
+      if (oauthResp && oauthResp.error) {
+        throw oauthResp.error;
+      }
+    } catch (err) {
+      console.error(err);
+      if (btn) btn.disabled = false;
+      if (lbl) lbl.textContent = 'Lanjutkan dengan Google';
+      var raw = String((err && err.message) || '');
+      if (/provider is not enabled|unsupported provider/i.test(raw)) {
+        setAuthMessage('Login Google belum diaktifkan di Dashboard Supabase (Authentication → Providers → Google).');
+      } else {
+        setAuthMessage(raw || 'Gagal menghubungkan login Google. Coba lagi sebentar lagi.');
+      }
     }
   }
 
@@ -426,6 +495,18 @@
     if (el['logout-button']) el['logout-button'].addEventListener('click', logout);
     if (el['delete-local-data']) el['delete-local-data'].addEventListener('click', deleteAllLocalData);
     if (el['download-all']) el['download-all'].addEventListener('click', downloadAllResults);
+    if (el['save-all-gdrive']) el['save-all-gdrive'].addEventListener('click', saveAllResultsToGoogleDrive);
+    if (el['share-dismiss-banner']) {
+      el['share-dismiss-banner'].addEventListener('click', function () {
+        if (el['share-received-banner']) el['share-received-banner'].hidden = true;
+      });
+    }
+    if (el['share-switch-removebg']) {
+      el['share-switch-removebg'].addEventListener('click', function () {
+        selectTool('remove-bg', true);
+        if (el['share-received-banner']) el['share-received-banner'].hidden = true;
+      });
+    }
     
     if (el['result-list']) {
       el['result-list'].addEventListener('click', async function (event) {
@@ -498,6 +579,13 @@
           } catch (err) {
             showToast('Gagal membuka dialog berbagi: ' + getErrorMessage(err), 'error');
           }
+          return;
+        }
+
+        var saveDriveBtn = event.target.closest('[data-save-gdrive]');
+        if (saveDriveBtn) {
+          var driveIdx = Number(saveDriveBtn.dataset.saveGdrive);
+          await saveResultToGoogleDrive(driveIdx, saveDriveBtn);
           return;
         }
       });
@@ -1439,9 +1527,365 @@
     }, 4200);
   }
 
+  function ensureGoogleDriveTokenForAction(onSuccess, onFailure) {
+    if (gdriveAccessToken && Date.now() < gdriveTokenExpiresAt - 60000) {
+      onSuccess(gdriveAccessToken);
+      return;
+    }
+    if (!window.google || !window.google.accounts || !window.google.accounts.oauth2 || !gdriveConfigState.clientId) {
+      if (onFailure) onFailure(new Error('Layanan OAuth Google Drive belum siap.'));
+      return;
+    }
+    var client = window.google.accounts.oauth2.initTokenClient({
+      client_id: gdriveConfigState.clientId,
+      scope: GDRIVE_SCOPE,
+      callback: function (tokenResponse) {
+        if (!tokenResponse || tokenResponse.error || !tokenResponse.access_token) {
+          if (onFailure) {
+            onFailure(new Error(
+              tokenResponse && tokenResponse.error === 'access_denied'
+                ? 'Izin simpan ke Google Drive dibatalkan.'
+                : 'Gagal masuk ke akun Google Drive.'
+            ));
+          }
+          return;
+        }
+        gdriveAccessToken = tokenResponse.access_token;
+        var expiresSec = Number(tokenResponse.expires_in) || 3500;
+        gdriveTokenExpiresAt = Date.now() + expiresSec * 1000;
+        onSuccess(gdriveAccessToken);
+      },
+      error_callback: function () {
+        if (onFailure) onFailure(new Error('Popup login Google diblokir browser. Izinkan popup lalu coba lagi.'));
+      }
+    });
+    client.requestAccessToken({ prompt: gdriveAccessToken ? '' : 'select_account' });
+  }
+
+  function requestGoogleDriveAccessTokenAsync() {
+    return fetchGoogleDriveConfig().then(function (cfg) {
+      if (!cfg || !cfg.clientId) {
+        throw new Error('Client ID Google Drive belum tersedia.');
+      }
+      return ensureGooglePickerScriptsLoaded().catch(function () {
+        return loadExternalScriptOnce('https://accounts.google.com/gsi/client');
+      });
+    }).then(function () {
+      return new Promise(function (resolve, reject) {
+        ensureGoogleDriveTokenForAction(resolve, reject);
+      });
+    });
+  }
+
+  async function uploadResultBlobToGoogleDrive(result, token) {
+    var safeName = sanitizeDriveFilename(result.filename || 'alidev_hasil');
+    var cleanMime = String((result.blob && result.blob.type) || inferMimeTypeFromFilenameEs5(safeName, 'application/octet-stream'))
+      .split(';')[0]
+      .trim() || 'application/octet-stream';
+
+    var metadata = {
+      name: safeName,
+      mimeType: cleanMime,
+      description: 'Dibuat dengan AliDev File Studio'
+    };
+
+    var formData = new FormData();
+    formData.append('metadata', new Blob([JSON.stringify(metadata)], { type: 'application/json; charset=UTF-8' }));
+    formData.append('file', result.blob, safeName);
+
+    var uploadRes = await fetch(
+      'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,webViewLink',
+      {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer ' + token
+        },
+        body: formData
+      }
+    );
+
+    if (uploadRes.status === 401) {
+      gdriveAccessToken = '';
+      gdriveTokenExpiresAt = 0;
+      throw new Error('AUTH_EXPIRED');
+    }
+
+    var uploadJson = await uploadRes.json().catch(function () { return {}; });
+    if (!uploadRes.ok || !uploadJson || !uploadJson.id) {
+      var errDetail = uploadJson && uploadJson.error && uploadJson.error.message
+        ? uploadJson.error.message
+        : ('HTTP ' + uploadRes.status);
+      throw new Error('Gagal mengunggah ke Google Drive (' + errDetail + ').');
+    }
+
+    var safeId = String(uploadJson.id).trim();
+    var viewUrl = (uploadJson.webViewLink && /^https:\/\/drive\.google\.com\//i.test(uploadJson.webViewLink))
+      ? uploadJson.webViewLink
+      : ('https://drive.google.com/file/d/' + encodeURIComponent(safeId) + '/view');
+
+    return {
+      id: safeId,
+      name: uploadJson.name || safeName,
+      webViewLink: viewUrl
+    };
+  }
+
+  async function saveResultToGoogleDrive(index, buttonEl) {
+    var result = state.results[index];
+    if (!result || !result.blob) return;
+
+    if (result.driveSaved && result.driveSaved.webViewLink) {
+      showToast('File sudah tersimpan di Google Drive Anda.', 'info');
+      return;
+    }
+
+    var btn = buttonEl || document.querySelector('[data-save-gdrive="' + index + '"]');
+    var prevText = btn ? btn.textContent : 'Simpan ke Drive';
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = 'Menyimpan…';
+    }
+
+    try {
+      var token = await requestGoogleDriveAccessTokenAsync();
+      var saved = null;
+      try {
+        saved = await uploadResultBlobToGoogleDrive(result, token);
+      } catch (err) {
+        if (err && err.message === 'AUTH_EXPIRED') {
+          token = await requestGoogleDriveAccessTokenAsync();
+          saved = await uploadResultBlobToGoogleDrive(result, token);
+        } else {
+          throw err;
+        }
+      }
+      result.driveSaved = saved;
+      renderResults();
+      showToast('Berhasil disimpan ke Google Drive: ' + saved.name, 'success');
+    } catch (err) {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = prevText;
+      }
+      showToast(getErrorMessage(err) || 'Gagal menyimpan ke Google Drive.', 'error');
+    }
+  }
+
+  async function saveAllResultsToGoogleDrive() {
+    if (!state.results.length) return;
+    var btn = el['save-all-gdrive'];
+    var prevText = btn ? btn.textContent : 'Simpan Semua ke Drive';
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = 'Menyimpan ke Drive…';
+    }
+
+    try {
+      var token = await requestGoogleDriveAccessTokenAsync();
+      var savedCount = 0;
+      for (var i = 0; i < state.results.length; i++) {
+        var r = state.results[i];
+        if (!r || !r.blob || r.driveSaved) continue;
+        if (btn) btn.textContent = 'Menyimpan ' + (i + 1) + '/' + state.results.length + '…';
+        try {
+          r.driveSaved = await uploadResultBlobToGoogleDrive(r, token);
+          savedCount++;
+        } catch (err) {
+          if (err && err.message === 'AUTH_EXPIRED') {
+            token = await requestGoogleDriveAccessTokenAsync();
+            r.driveSaved = await uploadResultBlobToGoogleDrive(r, token);
+            savedCount++;
+          } else {
+            throw err;
+          }
+        }
+      }
+      renderResults();
+      showToast(savedCount + ' file berhasil disimpan ke Google Drive Anda!', 'success');
+    } catch (err) {
+      showToast(getErrorMessage(err) || 'Sebagian file gagal disimpan ke Google Drive.', 'error');
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = prevText;
+      }
+    }
+  }
+
+  var PWA_SHARE_DB_NAME = 'alidev-share-target-db';
+  var PWA_SHARE_DB_VERSION = 1;
+  var PWA_SHARE_STORE_NAME = 'incoming_shares';
+
+  function openPwaShareDb() {
+    return new Promise(function (resolve, reject) {
+      if (typeof indexedDB === 'undefined') {
+        reject(new Error('IndexedDB tidak didukung'));
+        return;
+      }
+      var req = indexedDB.open(PWA_SHARE_DB_NAME, PWA_SHARE_DB_VERSION);
+      req.onupgradeneeded = function (event) {
+        var db = event.target.result;
+        if (!db.objectStoreNames.contains(PWA_SHARE_STORE_NAME)) {
+          db.createObjectStore(PWA_SHARE_STORE_NAME, { keyPath: 'id' });
+        }
+      };
+      req.onsuccess = function () { resolve(req.result); };
+      req.onerror = function () { reject(req.error || new Error('Gagal membuka penyimpanan berbagi')); };
+    });
+  }
+
+  function readAllPendingPwaShares() {
+    return openPwaShareDb().then(function (db) {
+      return new Promise(function (resolve, reject) {
+        var tx = db.transaction(PWA_SHARE_STORE_NAME, 'readonly');
+        var store = tx.objectStore(PWA_SHARE_STORE_NAME);
+        var req = store.getAll();
+        req.onsuccess = function () {
+          try { db.close(); } catch (e) {}
+          resolve(Array.isArray(req.result) ? req.result : []);
+        };
+        req.onerror = function () {
+          try { db.close(); } catch (e) {}
+          reject(req.error || new Error('Gagal membaca data berbagi'));
+        };
+      });
+    }).catch(function () { return []; });
+  }
+
+  function deletePendingPwaShareIds(ids) {
+    if (!ids || !ids.length) return Promise.resolve();
+    return openPwaShareDb().then(function (db) {
+      return new Promise(function (resolve) {
+        var tx = db.transaction(PWA_SHARE_STORE_NAME, 'readwrite');
+        var store = tx.objectStore(PWA_SHARE_STORE_NAME);
+        ids.forEach(function (id) {
+          try { store.delete(id); } catch (e) {}
+        });
+        tx.oncomplete = function () { try { db.close(); } catch (e) {} resolve(); };
+        tx.onerror = function () { try { db.close(); } catch (e) {} resolve(); };
+      });
+    }).catch(function () {});
+  }
+
+  function recommendStudioToolForIncomingShare(files) {
+    if (!files || !files.length) return { tool: 'images', isImage: false };
+    var first = files[0];
+    var mime = String(first.type || '').toLowerCase();
+    var name = String(first.name || '').toLowerCase();
+    if (mime.indexOf('image/') === 0 || /\.(jpg|jpeg|png|webp)$/i.test(name)) {
+      return { tool: 'images', isImage: true };
+    }
+    if (mime === 'application/pdf' || /\.pdf$/i.test(name)) {
+      return { tool: 'compress-pdf', isImage: false };
+    }
+    if (mime.indexOf('video/') === 0 || /\.(mp4|webm)$/i.test(name)) {
+      return { tool: 'crop-video', isImage: false };
+    }
+    if (mime === 'application/zip' || mime === 'application/x-zip-compressed' || /\.zip$/i.test(name)) {
+      return { tool: 'extract-zip', isImage: false };
+    }
+    if (/\.(docx|txt)$/i.test(name) || mime.indexOf('text/') === 0) {
+      return { tool: 'documents', isImage: false };
+    }
+    return { tool: 'create-zip', isImage: false };
+  }
+
+  async function checkPendingPwaShareOnBoot() {
+    var batches = await readAllPendingPwaShares();
+    var totalFiles = 0;
+    var firstFilename = '';
+    batches.forEach(function (b) {
+      if (b && Array.isArray(b.files)) {
+        totalFiles += b.files.length;
+        if (!firstFilename && b.files[0] && b.files[0].name) firstFilename = b.files[0].name;
+      }
+    });
+    if (totalFiles > 0 && el['share-pending-auth-banner']) {
+      el['share-pending-auth-banner'].hidden = false;
+      if (el['share-pending-auth-text']) {
+        el['share-pending-auth-text'].textContent =
+          totalFiles + ' berkas (' + (firstFilename || 'file terlampir') + ') siap dibuka otomatis setelah Anda masuk.';
+      }
+    }
+  }
+
+  async function consumePendingPwaShareIfLoggedIn() {
+    if (!state.currentUser) return;
+    if (el['share-pending-auth-banner']) el['share-pending-auth-banner'].hidden = true;
+
+    var batches = await readAllPendingPwaShares();
+    if (!batches.length) return;
+
+    var incomingFiles = [];
+    var batchIds = [];
+    var metaNoteParts = [];
+
+    batches.forEach(function (b) {
+      if (!b || !b.id) return;
+      batchIds.push(b.id);
+      if (b.title) metaNoteParts.push(b.title);
+      if (b.text) metaNoteParts.push(b.text);
+      if (b.url) metaNoteParts.push(b.url);
+      if (Array.isArray(b.files)) {
+        b.files.forEach(function (f) {
+          if (f && typeof f.size === 'number' && f.size > 0) {
+            var fileObj = (f instanceof File)
+              ? f
+              : new File([f], f.name || 'shared_file', { type: f.type || 'application/octet-stream' });
+            incomingFiles.push(fileObj);
+          }
+        });
+      }
+    });
+
+    await deletePendingPwaShareIds(batchIds);
+
+    try {
+      var u = new URL(window.location.href);
+      if (u.searchParams.has('share-target')) {
+        u.searchParams.delete('share-target');
+        window.history.replaceState({}, document.title, u.pathname + u.search + u.hash);
+      }
+    } catch (e) {}
+
+    if (!incomingFiles.length) return;
+
+    var rec = recommendStudioToolForIncomingShare(incomingFiles);
+    switchView('converter');
+    selectTool(rec.tool, false);
+    addFiles(incomingFiles);
+
+    if (el['share-received-banner']) {
+      el['share-received-banner'].hidden = false;
+      if (el['share-received-title']) {
+        el['share-received-title'].textContent =
+          incomingFiles.length + ' file diterima dari menu Bagikan perangkat';
+      }
+      if (el['share-received-detail']) {
+        el['share-received-detail'].textContent = metaNoteParts.length
+          ? metaNoteParts.slice(0, 2).join(' · ')
+          : ('File otomatis dimuat ke alat ' + (tools[rec.tool] ? tools[rec.tool].marker : 'Studio') + '.');
+      }
+      if (el['share-switch-removebg']) {
+        el['share-switch-removebg'].hidden = !rec.isImage;
+      }
+    }
+    showToast('Berhasil menerima ' + incomingFiles.length + ' file dari Bagikan perangkat!', 'success');
+  }
+
   function initializePwa() {
-    document.querySelectorAll('[data-install-app]').forEach(function (button) { button.addEventListener('click', installApplication); });
-    window.addEventListener('beforeinstallprompt', function (event) { event.preventDefault(); installPromptEvent = event; });
+    var isStandalone =
+      (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
+      window.navigator.standalone === true;
+
+    document.querySelectorAll('[data-install-app]').forEach(function (button) {
+      if (isStandalone) button.hidden = true;
+      button.addEventListener('click', installApplication);
+    });
+    window.addEventListener('beforeinstallprompt', function (event) {
+      event.preventDefault();
+      installPromptEvent = event;
+    });
     window.addEventListener('appinstalled', function () {
       installPromptEvent = null;
       document.querySelectorAll('[data-install-app]').forEach(function (button) { button.hidden = true; });
@@ -1449,11 +1893,24 @@
     });
     if (!('serviceWorker' in navigator)) return;
     if (!window.isSecureContext) return;
+    navigator.serviceWorker.addEventListener('message', function (event) {
+      if (event.data && event.data.type === 'ALIDEV_SHARE_RECEIVED') {
+        if (state.currentUser) consumePendingPwaShareIfLoggedIn();
+        else checkPendingPwaShareOnBoot();
+      }
+    });
     navigator.serviceWorker.register('./service-worker.js', { scope: './' }).then(function () {}).catch(function () {});
   }
 
   async function installApplication() {
-    if (!installPromptEvent) { showToast('Pilih menu browser lalu “Install aplikasi”.', 'info'); return; }
+    if (!installPromptEvent) {
+      if (el['pwa-ios-dialog'] && typeof el['pwa-ios-dialog'].showModal === 'function') {
+        el['pwa-ios-dialog'].showModal();
+      } else {
+        showToast('Pilih menu browser lalu “Install aplikasi” atau “Add to Home Screen”.', 'info');
+      }
+      return;
+    }
     installPromptEvent.prompt();
     try { await installPromptEvent.userChoice; } catch (e) {}
     installPromptEvent = null;
@@ -1748,6 +2205,7 @@
     if (el['auth-screen']) el['auth-screen'].hidden = true;
     if (el['studio-shell']) el['studio-shell'].hidden = false;
     selectTool('images');
+    consumePendingPwaShareIfLoggedIn();
     showToast('Selamat datang, ' + userRecord.displayName + '!', 'success');
   }
 
@@ -1776,7 +2234,7 @@
 
     var profile = profileResp.data;
     var fallbackName = (user.email || '').split('@')[0] || 'Teman';
-    var displayName = profile?.username || user.user_metadata?.full_name || fallbackName;
+    var displayName = profile?.username || user.user_metadata?.full_name || user.user_metadata?.name || fallbackName;
     var savedData = profile?.user_data || { history: [], settings: { autoConvert: false, autoDelete: false } };
 
     if (!profile) {
@@ -1789,7 +2247,8 @@
       if (restoreUpsert.error) throw restoreUpsert.error;
     }
 
-    var avatarUrl = await generateAvatarDataUrl(displayName);
+    var oauthAvatar = (user.user_metadata && (user.user_metadata.avatar_url || user.user_metadata.picture)) || '';
+    var avatarUrl = /^https:\/\//i.test(String(oauthAvatar)) ? String(oauthAvatar) : await generateAvatarDataUrl(displayName);
 
     state.currentUser = {
       id: user.id,
@@ -1804,6 +2263,7 @@
     if (el['auth-screen']) el['auth-screen'].hidden = true;
     if (el['studio-shell']) el['studio-shell'].hidden = false;
     selectTool('images');
+    consumePendingPwaShareIfLoggedIn();
   }
 
   function getUserAvatarInitial(displayName, email) {
@@ -2699,6 +3159,110 @@
         group.appendChild(lblScale);
         group.appendChild(lblCrop);
         el['conversion-options'].appendChild(group);
+
+      } else if (toolName === 'remove-bg') {
+        var rbgGroup = document.createElement('div');
+        rbgGroup.className = 'option-group';
+        rbgGroup.style.cssText = 'display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; width: 100%;';
+
+        var lblEngine = document.createElement('label');
+        lblEngine.className = 'field compact';
+        lblEngine.innerHTML = '<span>Mesin Pemroses</span>';
+        var selEngine = document.createElement('select');
+        selEngine.id = 'removebg-engine-select';
+        selEngine.innerHTML =
+          '<option value="removebg-api">Remove.bg AI (Foto &amp; Objek)</option>' +
+          '<option value="local-chroma">Lokal Browser (Gratis · SS/Polos)</option>';
+        lblEngine.appendChild(selEngine);
+
+        var lblSubject = document.createElement('label');
+        lblSubject.className = 'field compact';
+        lblSubject.innerHTML = '<span>Jenis Subjek</span>';
+        var selSubject = document.createElement('select');
+        selSubject.id = 'removebg-subject-select';
+        selSubject.innerHTML =
+          '<option value="auto" selected>Otomatis</option>' +
+          '<option value="person">Orang / Foto Profil</option>' +
+          '<option value="product">Produk / Barang</option>' +
+          '<option value="graphic">Logo / Screenshot / Teks</option>';
+        lblSubject.appendChild(selSubject);
+
+        var lblBgMode = document.createElement('label');
+        lblBgMode.className = 'field compact';
+        lblBgMode.innerHTML = '<span>Latar Pengganti</span>';
+        var selBgMode = document.createElement('select');
+        selBgMode.id = 'removebg-bg-mode';
+        selBgMode.innerHTML =
+          '<option value="transparent" selected>Transparan (PNG)</option>' +
+          '<option value="white">Putih Bersih (#FFFFFF)</option>' +
+          '<option value="custom">Pilih Warna Sendiri</option>';
+        lblBgMode.appendChild(selBgMode);
+
+        var lblCustomColor = document.createElement('label');
+        lblCustomColor.className = 'field compact';
+        lblCustomColor.id = 'removebg-color-wrap';
+        lblCustomColor.hidden = true;
+        lblCustomColor.innerHTML = '<span>Warna Latar Custom</span>';
+        var inpColor = document.createElement('input');
+        inpColor.type = 'color';
+        inpColor.id = 'removebg-bg-color';
+        inpColor.value = '#6553e8';
+        inpColor.style.height = '39px';
+        lblCustomColor.appendChild(inpColor);
+
+        var lblTolerance = document.createElement('label');
+        lblTolerance.className = 'field compact';
+        lblTolerance.id = 'removebg-tolerance-wrap';
+        lblTolerance.hidden = true;
+        lblTolerance.innerHTML = '<span>Toleransi Warna Latar: <strong id="removebg-tol-out">34%</strong></span>';
+        var inpTol = document.createElement('input');
+        inpTol.type = 'range';
+        inpTol.id = 'removebg-tolerance';
+        inpTol.min = '8';
+        inpTol.max = '65';
+        inpTol.value = '34';
+        inpTol.addEventListener('input', function () {
+          var out = document.getElementById('removebg-tol-out');
+          if (out) out.textContent = this.value + '%';
+        });
+        lblTolerance.appendChild(inpTol);
+
+        var rbgNote = document.createElement('div');
+        rbgNote.className = 'option-group note-options';
+        rbgNote.style.gridColumn = '1 / -1';
+        rbgNote.innerHTML = '<span>ℹ</span><p id="removebg-status-note">Memeriksa ketersediaan layanan Remove.bg AI di server…</p>';
+
+        var syncRbgOptionState = function () {
+          var isLocal = selEngine.value === 'local-chroma';
+          lblSubject.hidden = isLocal;
+          lblTolerance.hidden = !isLocal;
+          lblCustomColor.hidden = selBgMode.value !== 'custom';
+        };
+        selEngine.addEventListener('change', syncRbgOptionState);
+        selBgMode.addEventListener('change', syncRbgOptionState);
+
+        rbgGroup.append(lblEngine, lblSubject, lblBgMode, lblCustomColor, lblTolerance, rbgNote);
+        el['conversion-options'].appendChild(rbgGroup);
+
+        fetch('/api/remove-bg', { cache: 'no-store' })
+          .then(function (r) { return r.json(); })
+          .then(function (data) {
+            var noteEl = document.getElementById('removebg-status-note');
+            if (!noteEl) return;
+            if (data && data.configured) {
+              noteEl.innerHTML = '<strong>Remove.bg AI aktif</strong> untuk foto kompleks, atau gunakan <strong>Lokal Browser Gratis</strong> untuk screenshot dan latar warna polos.';
+            } else {
+              selEngine.value = 'local-chroma';
+              syncRbgOptionState();
+              noteEl.innerHTML = 'API Key Remove.bg (<code>REMOVE_BG_API_KEY</code>) belum dipasang di Vercel, jadi mode otomatis memakai <strong>Lokal Browser Gratis</strong> untuk screenshot &amp; latar polos. Tambahkan key Remove.bg kapan saja untuk mengaktifkan mode AI.';
+            }
+          })
+          .catch(function () {
+            var noteEl = document.getElementById('removebg-status-note');
+            if (noteEl) {
+              noteEl.textContent = 'Pilih Remove.bg AI (butuh REMOVE_BG_API_KEY di server) atau Lokal Browser Gratis untuk screenshot berlatar polos.';
+            }
+          });
 
       } else if (toolName === 'pdf-images') {
         var groupPdf = document.createElement('div');
@@ -3888,13 +4452,17 @@
     if (!el['results-section'] || !el['download-all'] || !el['result-list']) return;
     el['results-section'].hidden = !state.results.length;
     el['download-all'].hidden = state.results.length < 2;
+    if (el['save-all-gdrive']) el['save-all-gdrive'].hidden = state.results.length < 2;
     el['result-list'].replaceChildren();
 
     state.results.forEach(function (result, index) {
       var item = document.createElement('div'); item.className = 'result-item';
 
       var previewBox = document.createElement('div');
-      previewBox.style.cssText = 'width: 100%; background: var(--paper-alt); border-radius: 8px; overflow: hidden; display: flex; justify-content: center; align-items: center; border: 1px solid var(--line);';
+      previewBox.style.cssText = 'width: 100%; background-color: var(--paper-alt); border-radius: 8px; overflow: hidden; display: flex; justify-content: center; align-items: center; border: 1px solid var(--line);';
+      if (result.isTransparentCutout) {
+        previewBox.classList.add('removebg-checker-preview');
+      }
       var type = result.blob.type || inferMimeTypeFromFilenameEs5(result.filename, '');
       var isPlainText = type === 'text/plain' || type.indexOf('text/plain') === 0;
       var isTextCode = !isPlainText && Boolean(result.extractMeta && isTextCodePreviewExtEs5(result.filename));
@@ -4105,6 +4673,23 @@
         actionsDiv.append(createLink);
       }
 
+      var saveDriveBtn = document.createElement('button');
+      saveDriveBtn.className = 'download-one gdrive-save-btn' + (result.driveSaved ? ' is-saved' : '');
+      saveDriveBtn.type = 'button';
+      saveDriveBtn.dataset.saveGdrive = String(index);
+      saveDriveBtn.textContent = result.driveSaved ? 'Tersimpan di Drive ✓' : 'Simpan ke Drive';
+      actionsDiv.append(saveDriveBtn);
+
+      if (result.driveSaved && result.driveSaved.webViewLink) {
+        var openDriveLink = document.createElement('a');
+        openDriveLink.className = 'download-one gdrive-save-btn';
+        openDriveLink.href = result.driveSaved.webViewLink;
+        openDriveLink.target = '_blank';
+        openDriveLink.rel = 'noopener noreferrer';
+        openDriveLink.textContent = 'Buka di Drive ↗';
+        actionsDiv.append(openDriveLink);
+      }
+
       if (type.startsWith('image/') || isDocx || isZip || type.startsWith('audio/') || type.startsWith('video/') || type === 'application/pdf' || isPlainText) {
         var shareBtn = document.createElement('button');
         shareBtn.className = 'download-one';
@@ -4192,6 +4777,33 @@
             outputs.push(await convertImageFormat(state.files[i], targetFormat, quality, scale, cropRatio)); 
           } catch (e) { 
             state.lastFailures.push({ file: state.files[i].name, error: e.message }); 
+          }
+        }
+      } else if (tool === 'remove-bg') {
+        var rbgEngineEl = document.getElementById('removebg-engine-select');
+        var rbgSubjEl = document.getElementById('removebg-subject-select');
+        var rbgBgModeEl = document.getElementById('removebg-bg-mode');
+        var rbgBgColorEl = document.getElementById('removebg-bg-color');
+        var rbgTolEl = document.getElementById('removebg-tolerance');
+
+        var rbgEngine = rbgEngineEl ? rbgEngineEl.value : 'removebg-api';
+        var rbgSubject = rbgSubjEl ? rbgSubjEl.value : 'auto';
+        var rbgBgMode = rbgBgModeEl ? rbgBgModeEl.value : 'transparent';
+        var rbgBgColor = rbgBgMode === 'white'
+          ? '#ffffff'
+          : (rbgBgMode === 'custom' && rbgBgColorEl ? rbgBgColorEl.value : 'transparent');
+        var rbgTolerance = rbgTolEl ? parseInt(rbgTolEl.value, 10) : 34;
+
+        for (var rb = 0; rb < state.files.length; rb++) {
+          updateProgress(8 + (rb / state.files.length) * 85, 'Menghapus background ' + (rb + 1) + '/' + state.files.length);
+          try {
+            if (rbgEngine === 'local-chroma') {
+              outputs.push(await removeBackgroundLocally(state.files[rb], rbgTolerance, rbgBgColor));
+            } else {
+              outputs.push(await removeBackgroundViaServerApi(state.files[rb], rbgSubject, rbgBgColor));
+            }
+          } catch (e) {
+            state.lastFailures.push({ file: state.files[rb].name, error: e.message });
           }
         }
       } else if (tool === 'images-pdf') {
@@ -4412,6 +5024,196 @@
 
     } catch (criticalError) { setStatus('Kesalahan: ' + criticalError.message, true); } 
     finally { setProcessing(false); }
+  }
+
+  async function removeBackgroundViaServerApi(file, subjectType, bgColor) {
+    var dataUrl = await readFileAsDataUrl(file);
+    var mimeType = (file.type && /^image\/(jpeg|jpg|png|webp)$/i.test(file.type))
+      ? (file.type.toLowerCase() === 'image/jpg' ? 'image/jpeg' : file.type.toLowerCase())
+      : inferMimeTypeFromFilenameEs5(file.name, 'image/png');
+
+    var res = await fetch('/api/remove-bg', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        imageBase64: dataUrl,
+        mimeType: mimeType,
+        filename: file.name,
+        subjectType: subjectType || 'auto',
+        bgColor: bgColor || 'transparent',
+        size: 'auto'
+      })
+    });
+
+    var json = await res.json().catch(function () { return {}; });
+    if (!res.ok || json.status !== 'success' || !json.imageBase64) {
+      throw new Error(json.message || 'Gagal menghapus background lewat Remove.bg API.');
+    }
+
+    var binary = atob(json.imageBase64);
+    var bytes = new Uint8Array(binary.length);
+    for (var i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    var outBlob = new Blob([bytes], { type: 'image/png' });
+    var baseName = String(file.name || 'gambar').replace(/\.[^.]+$/, '');
+    return {
+      blob: outBlob,
+      filename: baseName + '_nobg.png',
+      sourceName: file.name,
+      isTransparentCutout: !bgColor || bgColor === 'transparent',
+      note: 'Remove.bg AI' + (bgColor && bgColor !== 'transparent' ? ' · Latar ' + bgColor : ' · Transparan')
+    };
+  }
+
+  async function removeBackgroundLocally(file, tolerancePct, bgColor) {
+    var dataUrl = await readFileAsDataUrl(file);
+    var img = await loadImageFromUrl(dataUrl);
+    if (img.width * img.height > MAX_IMAGE_PIXELS) {
+      throw new Error('Resolusi gambar terlalu besar. Maks 40MP.');
+    }
+
+    // Batasi dimensi kerja max 2200px agar proses flood-fill tetap instan dan responsif di browser
+    var maxDim = 2200;
+    var ratio = Math.min(1, maxDim / Math.max(img.width, img.height));
+    var w = Math.max(1, Math.round(img.width * ratio));
+    var h = Math.max(1, Math.round(img.height * ratio));
+
+    var canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    var ctx = canvas.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(img, 0, 0, w, h);
+
+    var imageData = ctx.getImageData(0, 0, w, h);
+    var data = imageData.data;
+    var totalPixels = w * h;
+
+    // Ambil sampel warna dari keempat sudut gambar sebagai acuan warna latar belakang
+    var cornerCoords = [
+      [0, 0],
+      [w - 1, 0],
+      [0, h - 1],
+      [w - 1, h - 1],
+      [Math.floor(w / 2), 0],
+      [Math.floor(w / 2), h - 1]
+    ];
+    var samples = [];
+    cornerCoords.forEach(function (pt) {
+      var idx = (pt[1] * w + pt[0]) * 4;
+      if (data[idx + 3] > 20) {
+        samples.push([data[idx], data[idx + 1], data[idx + 2]]);
+      }
+    });
+    if (!samples.length) samples.push([255, 255, 255]);
+
+    var threshold = Math.max(14, Math.min(135, Math.round((Number(tolerancePct || 34) / 100) * 210)));
+    var softThreshold = threshold + 16;
+
+    function colorDistToBg(pixelIndex4) {
+      if (data[pixelIndex4 + 3] <= 10) return 0;
+      var r = data[pixelIndex4];
+      var g = data[pixelIndex4 + 1];
+      var b = data[pixelIndex4 + 2];
+      var best = 9999;
+      for (var s = 0; s < samples.length; s++) {
+        var dr = r - samples[s][0];
+        var dg = g - samples[s][1];
+        var db = b - samples[s][2];
+        var d = Math.sqrt(dr * dr + dg * dg + db * db);
+        if (d < best) best = d;
+      }
+      return best;
+    }
+
+    // BFS edge-connected flood fill dari tepi gambar agar bagian dalam objek tidak ikut terhapus
+    var visited = new Uint8Array(totalPixels);
+    var queue = new Int32Array(totalPixels);
+    var qHead = 0;
+    var qTail = 0;
+
+    function enqueueIfBg(x, y) {
+      if (x < 0 || y < 0 || x >= w || y >= h) return;
+      var p = y * w + x;
+      if (visited[p]) return;
+      visited[p] = 1;
+      if (colorDistToBg(p * 4) <= threshold) {
+        queue[qTail++] = p;
+      }
+    }
+
+    for (var xEdge = 0; xEdge < w; xEdge++) {
+      enqueueIfBg(xEdge, 0);
+      enqueueIfBg(xEdge, h - 1);
+    }
+    for (var yEdge = 0; yEdge < h; yEdge++) {
+      enqueueIfBg(0, yEdge);
+      enqueueIfBg(w - 1, yEdge);
+    }
+
+    while (qHead < qTail) {
+      var p = queue[qHead++];
+      var p4 = p * 4;
+      data[p4 + 3] = 0;
+
+      var px = p % w;
+      var py = (p - px) / w;
+      if (px > 0) enqueueIfBg(px - 1, py);
+      if (px + 1 < w) enqueueIfBg(px + 1, py);
+      if (py > 0) enqueueIfBg(px, py - 1);
+      if (py + 1 < h) enqueueIfBg(px, py + 1);
+    }
+
+    // Haluskan piksel tepi yang berbatasan dengan area transparan (anti-jagged feathering)
+    for (var py2 = 1; py2 < h - 1; py2++) {
+      for (var px2 = 1; px2 < w - 1; px2++) {
+        var idx2 = py2 * w + px2;
+        var idx4 = idx2 * 4;
+        if (data[idx4 + 3] === 0) continue;
+        var touchesTransparent =
+          data[(idx2 - 1) * 4 + 3] === 0 ||
+          data[(idx2 + 1) * 4 + 3] === 0 ||
+          data[(idx2 - w) * 4 + 3] === 0 ||
+          data[(idx2 + w) * 4 + 3] === 0;
+        if (touchesTransparent) {
+          var dist = colorDistToBg(idx4);
+          if (dist < softThreshold) {
+            var factor = Math.max(0.25, Math.min(1, (dist - threshold * 0.65) / 28));
+            data[idx4 + 3] = Math.round(data[idx4 + 3] * factor);
+          }
+        }
+      }
+    }
+
+    ctx.putImageData(imageData, 0, 0);
+
+    var useSolidBg = Boolean(bgColor && bgColor !== 'transparent');
+    var finalCanvas = canvas;
+    if (useSolidBg) {
+      finalCanvas = document.createElement('canvas');
+      finalCanvas.width = w;
+      finalCanvas.height = h;
+      var fCtx = finalCanvas.getContext('2d');
+      fCtx.fillStyle = bgColor;
+      fCtx.fillRect(0, 0, w, h);
+      fCtx.drawImage(canvas, 0, 0);
+    }
+
+    var blob = await new Promise(function (resolve, reject) {
+      finalCanvas.toBlob(function (b) {
+        if (b) resolve(b);
+        else reject(new Error('Gagal merender hasil PNG.'));
+      }, 'image/png');
+    });
+
+    var baseName = String(file.name || 'gambar').replace(/\.[^.]+$/, '');
+    return {
+      blob: blob,
+      filename: baseName + '_nobg.png',
+      sourceName: file.name,
+      isTransparentCutout: !useSolidBg,
+      note: 'Lokal Browser' + (useSolidBg ? (' · Latar ' + bgColor) : ' · Transparan PNG')
+    };
   }
 
   async function convertImageFormat(file, format, quality, scale, cropRatio) {
