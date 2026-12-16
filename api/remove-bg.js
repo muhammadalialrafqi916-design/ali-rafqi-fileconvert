@@ -1,4 +1,3 @@
-
 export const config = {
   api: {
     bodyParser: {
@@ -293,9 +292,6 @@ export default async function handler(req, res) {
     if (isPoof) {
       form.append('file', imageBlob, filename);
       form.append('format', 'png');
-      if (bgColor) {
-        form.append('bg_color', bgColor.replace('#', ''));
-      }
     } else {
       form.append('image_file', imageBlob, filename);
       form.append('size', size);
@@ -329,18 +325,17 @@ export default async function handler(req, res) {
 
     if (!upstreamRes.ok) {
       const errText = await upstreamRes.text().catch(() => '');
-      const serviceName = isPoof ? 'AI Cloud (Poof.bg)' : 'AI Cloud';
-      let msg = `Layanan ${serviceName} sedang mengalami gangguan. Coba lagi nanti atau pakai Mode Lokal Browser (Gratis).`;
+      let msg = 'Layanan AI sedang mengalami gangguan. Coba sebentar lagi atau gunakan Mode Lokal Browser (Gratis).';
       if (upstreamRes.status === 401 || upstreamRes.status === 403) {
-        msg = `Layanan ${serviceName} sedang tidak tersedia sementara. Silakan gunakan Mode Lokal Browser (Gratis).`;
+        msg = 'Layanan AI sedang gangguan sementara. Pakai Mode Lokal Browser (Gratis) dulu ya.';
       } else if (upstreamRes.status === 402) {
-        msg = `Kuota bulanan ${serviceName} sedang habis. Gunakan Mode Lokal Browser (Gratis) untuk memproses gambar.`;
+        msg = 'Kuota gratis AI bulan ini sedang habis. Gunakan Mode Lokal Browser (Gratis) untuk lanjut memproses gambar.';
       } else if (upstreamRes.status === 429) {
-        msg = `Permintaan ${serviceName} sedang padat. Tunggu sebentar lalu coba lagi.`;
+        msg = 'Layanan AI sedang ramai. Tunggu sebentar lalu coba lagi ya.';
       } else if (upstreamRes.status === 400) {
         msg = /foreground|identify|subject/i.test(errText)
-          ? 'Objek utama tidak terdeteksi jelas oleh AI. Coba Mode Lokal Browser untuk latar polos.'
-          : `Gambar tidak dapat diproses oleh ${serviceName}.`;
+          ? 'Objek foto sulit dipisahkan AI. Coba foto lain atau gunakan Mode Lokal Browser.'
+          : 'Gambar gagal diproses. Pastikan formatnya JPG, PNG, atau WebP yang jelas.';
       }
       res.status(upstreamRes.status === 400 ? 400 : 502).json({ status: 'error', message: msg });
       return;
