@@ -908,7 +908,7 @@ body.dark-theme { --ink: #f1eff8; --ink-soft: #d3cedf; --muted: #aaa5bb; --paper
   color: #cfc6ff;
 }
 
-/* Save to Google Drive Buttons in Results */
+/* Save to Google Drive Buttons matching Studio Theme */
 .results-header-actions {
   display: flex;
   align-items: center;
@@ -916,39 +916,69 @@ body.dark-theme { --ink: #f1eff8; --ink-soft: #d3cedf; --muted: #aaa5bb; --paper
   flex-wrap: wrap;
 }
 .gdrive-save-btn {
-  border: 1px solid #c6d8fb;
-  background: #eef4ff;
-  color: #1c53b8;
+  background: var(--purple);
+  color: #ffffff;
+  border: 0;
 }
 .gdrive-save-btn:hover:not(:disabled) {
-  background: #dce9ff;
-  color: #16449b;
+  background: var(--purple-dark);
+  color: #ffffff;
 }
 .gdrive-save-btn.is-saved {
-  border-color: #bfe4c6;
-  background: #effdf1;
-  color: #28653b;
+  border: 1px solid rgba(101, 83, 232, .32);
+  background: var(--purple-wash);
+  color: var(--purple);
+}
+.gdrive-save-btn.is-saved:hover:not(:disabled) {
+  background: var(--purple-wash);
+  border-color: var(--purple);
+}
+.gdrive-open-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+  background: var(--purple);
+  color: #ffffff;
+}
+.gdrive-open-btn:hover {
+  background: var(--purple-dark);
+  color: #ffffff;
 }
 .dark-theme .gdrive-save-btn {
-  border-color: #365285;
-  background: #1f2b44;
-  color: #9ec0ff;
+  background: var(--purple);
+  color: #ffffff;
 }
 .dark-theme .gdrive-save-btn:hover:not(:disabled) {
-  background: #283859;
+  background: var(--purple-dark);
 }
 .dark-theme .gdrive-save-btn.is-saved {
-  border-color: #376348;
-  background: #1b3a28;
-  color: #a9efb8;
+  border-color: #4f4685;
+  background: var(--purple-wash);
+  color: #cfc6ff;
+}
+.dark-theme .gdrive-open-btn {
+  background: var(--purple);
+  color: #ffffff;
+}
+.dark-theme .gdrive-open-btn:hover {
+  background: var(--purple-dark);
 }
 .gdrive-save-all-btn {
-  border-color: #9bbdf9;
-  color: #1c53b8;
+  border-color: #cfcadc;
+  color: var(--ink-soft);
+}
+.gdrive-save-all-btn:hover:not(:disabled) {
+  border-color: var(--purple);
+  color: var(--purple);
 }
 .dark-theme .gdrive-save-all-btn {
-  border-color: #416299;
-  color: #9ec0ff;
+  border-color: #393450;
+  color: var(--ink);
+}
+.dark-theme .gdrive-save-all-btn:hover:not(:disabled) {
+  border-color: var(--purple);
+  color: #cfc6ff;
 }
 
 /* Support / Saweria Card matching Dashboard Brand */
