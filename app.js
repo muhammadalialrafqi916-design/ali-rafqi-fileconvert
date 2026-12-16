@@ -248,7 +248,7 @@
         'expired-callback': function () { turnstileToken = ''; },
         'error-callback': function () {
           turnstileToken = '';
-          setAuthMessage('Verifikasi keamanan Turnstile gagal dimuat untuk domain ini. Muat ulang halaman atau cek pengaturan domain di Cloudflare.');
+          setAuthMessage('Verifikasi keamanan gagal dimuat. Coba muat ulang halaman atau matikan pemblokir iklan sebentar.');
         }
       });
     };
@@ -263,7 +263,7 @@
     script.onload = renderWidget;
     script.onerror = function () {
       turnstileToken = '';
-      setAuthMessage('Gagal memuat skrip keamanan Turnstile. Pastikan koneksi internet aktif dan tidak terblokir ekstensi.');
+      setAuthMessage('Verifikasi keamanan tidak bisa dimuat. Pastikan koneksi internet Anda lancar ya.');
     };
     document.head.appendChild(script);
   }
@@ -414,9 +414,9 @@
       if (lbl) lbl.textContent = 'Lanjutkan dengan Google';
       var raw = String((err && err.message) || '');
       if (/provider is not enabled|unsupported provider/i.test(raw)) {
-        setAuthMessage('Login Google belum diaktifkan di Dashboard Supabase (Authentication → Providers → Google).');
+        setAuthMessage('Login Google sedang belum aktif. Silakan coba masuk dengan email atau coba beberapa saat lagi.');
       } else {
-        setAuthMessage(raw || 'Gagal menghubungkan login Google. Coba lagi sebentar lagi.');
+        setAuthMessage(raw || 'Gagal masuk lewat Google. Coba lagi sebentar ya.');
       }
     }
   }
@@ -846,12 +846,12 @@
 
   function sanitizeAiErrorMessage(msg) {
     var text = String(msg || '');
-    if (!text) return 'Terjadi gangguan sementara saat memproses dokumen. Silakan coba lagi.';
-    if (/https?:\/\/|key=|Exception:|Timeout/i.test(text)) {
+    if (!text) return 'Belum berhasil diproses. Coba lagi sebentar ya.';
+    if (/https?:\/\/|key=|Exception:|Timeout|Failed to fetch|NetworkError/i.test(text)) {
       if (/timeout/i.test(text)) {
-        return 'Permintaan ke server AI melewati batas waktu (timeout). Silakan coba lagi.';
+        return 'Server lagi lambat merespons. Coba kirim ulang sebentar lagi ya.';
       }
-      return 'Terjadi gangguan koneksi ke server AI. Silakan coba lagi sebentar lagi.';
+      return 'Koneksi lagi terganggu. Coba lagi sebentar ya.';
     }
     return text;
   }
@@ -1026,7 +1026,7 @@
         });
       }
 
-      updateAiProgress(65, 'Mengirim file ke model Gemini AI untuk dianalisis...');
+      updateAiProgress(65, 'Sedang membaca dan merangkum file…');
 
       var isAppsScript = AI_SUMMARIZE_ENDPOINT.indexOf('script.google.com') !== -1;
       var response = await fetch(AI_SUMMARIZE_ENDPOINT, {
@@ -1044,7 +1044,7 @@
 
       var resultJson = await response.json().catch(function () { return {}; });
       if (!response.ok || resultJson.status !== 'success' || !resultJson.text) {
-        throw new Error(resultJson.message || 'Gagal mendapatkan respons dari server Gemini AI.');
+        throw new Error(resultJson.message || 'Belum berhasil merangkum file. Coba lagi sebentar ya.');
       }
 
       var aiResponseText = resultJson.text;
@@ -1056,11 +1056,11 @@
         el['ai-output-box'].innerHTML = renderAiMarkdown(aiResponseText.trim());
       }
       if (el['ai-results-section']) el['ai-results-section'].hidden = false;
-      setAiStatus('Analisis dan ringkasan Gemini AI berhasil dibuat!');
+      setAiStatus('Ringkasan & jawaban berhasil dibuat!');
       showToast('AI Sumarice selesai!', 'success');
     } catch (err) {
-      setAiStatus('Gagal memproses AI: ' + sanitizeAiErrorMessage(err && err.message), true);
-      showToast('Gagal memproses dokumen dengan AI.', 'error');
+      setAiStatus(sanitizeAiErrorMessage(err && err.message), true);
+      showToast('Belum berhasil memproses dokumen. Coba lagi ya.', 'error');
     } finally {
       state.aiProcessing = false;
       if (el['run-ai-summarize']) el['run-ai-summarize'].disabled = !state.aiFiles.length;
@@ -1712,10 +1712,17 @@
 
     var uploadJson = await uploadRes.json().catch(function () { return {}; });
     if (!uploadRes.ok || !uploadJson || !uploadJson.id) {
-      var errDetail = uploadJson && uploadJson.error && uploadJson.error.message
-        ? uploadJson.error.message
-        : ('HTTP ' + uploadRes.status);
-      throw new Error('Gagal mengunggah ke Google Drive (' + errDetail + ').');
+      var rawDetail = String((uploadJson && uploadJson.error && uploadJson.error.message) || '');
+      if (/insufficient|scope|permission|forbidden/i.test(rawDetail)) {
+        throw new Error('Izin simpan ke Google Drive belum lengkap. Klik tombolnya lagi lalu centang izin Drive ya.');
+      }
+      if (/quota|storage/i.test(rawDetail)) {
+        throw new Error('Penyimpanan Google Drive Anda sedang penuh.');
+      }
+      if (/rate|limit|429/i.test(rawDetail) || uploadRes.status === 429) {
+        throw new Error('Google Drive lagi sibuk. Tunggu sebentar lalu coba simpan lagi ya.');
+      }
+      throw new Error('Belum berhasil menyimpan ke Google Drive. Coba lagi sebentar ya.');
     }
 
     var safeId = String(uploadJson.id).trim();
@@ -2065,10 +2072,10 @@
     state.authMode = mode;
     var isReg = mode === 'register';
 
-    if (el['auth-heading']) el['auth-heading'].textContent = isReg ? 'Buat Akun Cloud' : 'Masuk ke Studio';
-    if (el['auth-description']) el['auth-description'].textContent = isReg ? 'Akun tersinkronisasi aman dengan database Supabase.' : 'Gunakan akun cloud Supabase Anda.';
-    if (el['auth-submit-label']) el['auth-submit-label'].textContent = isReg ? 'Buat akun dan masuk' : 'Masuk ke Studio';
-    if (el['auth-kicker']) el['auth-kicker'].textContent = isReg ? 'Sudah punya akun?' : 'Belum punya akun?';
+    if (el['auth-heading']) el['auth-heading'].textContent = isReg ? 'Buat Akun Baru' : 'Masuk ke Studio';
+    if (el['auth-description']) el['auth-description'].textContent = isReg ? 'Akun siap digunakan dan tersimpan aman.' : 'Masuk 1 klik dengan Google atau gunakan akun email Anda.';
+    if (el['auth-submit-label']) el['auth-submit-label'].textContent = isReg ? 'Buat Akun Baru' : 'Masuk ke Studio';
+    if (el['auth-kicker']) el['auth-kicker'].textContent = isReg ? 'SUDAH PUNYA AKUN?' : 'SELAMAT DATANG';
     
     if (el['switch-copy']) {
       el['switch-copy'].textContent = isReg ? 'Masuk sekarang.' : 'Buat akun baru';
@@ -2146,13 +2153,13 @@
       for (var d = 0; d < DISPOSABLE_EMAIL_DOMAINS.length; d++) {
         var blocked = DISPOSABLE_EMAIL_DOMAINS[d];
         if (domain === blocked || domain.slice(-(blocked.length + 1)) === '.' + blocked) {
-          return { valid: false, reason: 'Email sementara/disposable tidak diizinkan. Gunakan email aktif permanen Anda.' };
+          return { valid: false, reason: 'Email sementara tidak bisa dipakai ya. Gunakan email pribadi Anda yang aktif.' };
         }
       }
       for (var p = 0; p < parts.length; p++) {
         var lbl = parts[p] || '';
         if (!lbl || /^\d+$/.test(lbl) || /^\d+-\d+$/.test(lbl)) {
-          return { valid: false, reason: 'Gunakan email asli dengan domain yang valid (bukan domain angka).' };
+          return { valid: false, reason: 'Gunakan email asli yang valid ya, bukan alamat domain angka.' };
         }
       }
     }
@@ -2162,21 +2169,21 @@
   function mapAuthErrorMessage(err) {
     var raw = String((err && err.message) || '');
     if (/email not confirmed/i.test(raw)) {
-      return 'Email belum diverifikasi. Silakan buka kotak masuk/spam Anda dan klik tautan verifikasi.';
+      return 'Email Anda belum diverifikasi. Cek kotak masuk atau folder spam lalu klik link konfirmasinya ya.';
     }
     if (/rate limit|too many requests|429/i.test(raw)) {
-      return 'Terlalu banyak percobaan dalam waktu singkat. Silakan tunggu beberapa menit.';
+      return 'Terlalu sering mencoba dalam waktu singkat. Tunggu beberapa menit lalu coba lagi ya.';
     }
     if (/already registered|already exists/i.test(raw)) {
-      return 'Email ini sudah terdaftar. Silakan masuk menggunakan kata sandi Anda.';
+      return 'Email ini sudah terdaftar. Langsung masuk saja pakai kata sandi Anda.';
     }
     if (/captcha/i.test(raw)) {
-      return 'Verifikasi keamanan anti-bot gagal. Silakan centang ulang verifikasi.';
+      return 'Verifikasi keamanan belum lolos. Centang ulang kotak verifikasi lalu coba lagi.';
     }
     if (/invalid login credentials/i.test(raw)) {
-      return 'Email atau kata sandi salah.';
+      return 'Email atau kata sandi belum cocok. Periksa kembali ya.';
     }
-    return raw || 'Gagal masuk. Periksa kembali data Anda.';
+    return raw || 'Belum berhasil masuk. Periksa kembali email dan kata sandi Anda.';
   }
 
   async function submitAuthForm() {
@@ -2185,12 +2192,12 @@
     // 1. Cek perangkap bot (honeypot tersembunyi)
     var hpVal = el['auth-website'] ? el['auth-website'].value.trim() : '';
     if (hpVal) {
-      finishAuthError(null, 'Permintaan ditolak oleh filter keamanan.');
+      finishAuthError(null, 'Permintaan tidak dapat diproses. Muat ulang halaman lalu coba lagi.');
       return;
     }
 
     if (TURNSTILE_SITE_KEY && !turnstileToken) {
-      finishAuthError(null, 'Selesaikan verifikasi anti-bot Turnstile terlebih dahulu.');
+      finishAuthError(null, 'Selesaikan kotak verifikasi di atas dulu sebelum lanjut.');
       return;
     }
 
@@ -2199,14 +2206,14 @@
     loadPersistedAuthGuard(now);
     if (authLockedUntil > now) {
       var waitSec = Math.max(1, Math.ceil((authLockedUntil - now) / 1000));
-      finishAuthError(null, 'Terlalu banyak percobaan masuk/daftar. Tunggu ' + waitSec + ' detik sebelum mencoba lagi.');
+      finishAuthError(null, 'Terlalu banyak percobaan. Tunggu ' + waitSec + ' detik dulu sebelum mencoba lagi.');
       return;
     }
     authAttempts = authAttempts.filter(function (ts) { return ts > now - AUTH_BURST_WINDOW_MS; });
     if (authAttempts.length >= AUTH_MAX_BURST) {
       authLockedUntil = now + AUTH_COOLDOWN_MS;
       savePersistedAuthGuard();
-      finishAuthError(null, 'Terlalu banyak percobaan dalam 2 menit terakhir. Tunggu 60 detik sebelum mencoba lagi.');
+      finishAuthError(null, 'Terlalu banyak percobaan dalam waktu singkat. Tunggu 60 detik lalu coba lagi ya.');
       return;
     }
     authAttempts.push(now);
@@ -2234,16 +2241,16 @@
 
     if (isRegister) {
       if (WEAK_SIGNUP_PASSWORDS.indexOf(pass.toLowerCase()) !== -1) {
-        finishAuthError(passEl, 'Kata sandi terlalu umum. Gunakan kombinasi kata sandi yang lebih kuat.');
+        finishAuthError(passEl, 'Kata sandi ini terlalu umum dan mudah ditebak. Pilih kombinasi yang lebih aman.');
         return;
       }
       if (!/[a-zA-Z]/.test(pass) || !/[\d\W_]/.test(pass)) {
-        finishAuthError(passEl, 'Kata sandi pendaftaran wajib menggabungkan huruf serta angka atau simbol.');
+        finishAuthError(passEl, 'Gabungkan huruf dengan angka atau simbol supaya kata sandi lebih aman.');
         return;
       }
       var localPart = email.split('@')[0] || '';
       if (localPart.length >= 4 && pass.toLowerCase().indexOf(localPart) !== -1) {
-        finishAuthError(passEl, 'Kata sandi tidak boleh sama atau mengandung nama email Anda.');
+        finishAuthError(passEl, 'Kata sandi sebaiknya tidak sama dengan nama email Anda.');
         return;
       }
     }
@@ -2404,7 +2411,7 @@
     var user = session.user;
     if (!isVerifiedSessionUser(user)) {
       await supabaseClient.auth.signOut().catch(function () {});
-      setAuthMessage('Verifikasi email Anda melalui tautan yang dikirim ke kotak masuk sebelum menggunakan Studio.');
+      setAuthMessage('Silakan buka kotak masuk email Anda dan klik tautan verifikasi terlebih dahulu.');
       return;
     }
     var profileResp = await supabaseClient
@@ -3224,7 +3231,20 @@
     return 'tersisa ' + minutes + ' menit';
   }
 
-  function getErrorMessage(error) { return (error && error.message) ? error.message : 'Terjadi kesalahan yang tidak diketahui.'; }
+  function getErrorMessage(error) {
+    var msg = String((error && error.message) || '').trim();
+    if (!msg) return 'Terjadi kendala. Coba lagi sebentar ya.';
+    if (/failed to fetch|networkerror|load failed|network request failed/i.test(msg)) {
+      return 'Koneksi internet terputus atau jaringan lagi lambat. Coba cek koneksi Anda ya.';
+    }
+    if (/jwt expired|token.*expired/i.test(msg)) {
+      return 'Sesi masuk Anda sudah habis. Silakan masuk ulang ya.';
+    }
+    if (/row-level security|permission denied/i.test(msg)) {
+      return 'Akses belum diizinkan. Coba masuk ulang ke akun Anda ya.';
+    }
+    return msg;
+  }
 
   async function copyTextToClipboard(value) {
     if (!value) throw new Error('Tautan belum tersedia.');
@@ -3378,6 +3398,7 @@
 
         var lblBgMode = document.createElement('label');
         lblBgMode.className = 'field compact';
+        lblBgMode.id = 'removebg-bg-mode-wrap';
         lblBgMode.innerHTML = '<span>Latar Pengganti</span>';
         var selBgMode = document.createElement('select');
         selBgMode.id = 'removebg-bg-mode';
@@ -3419,16 +3440,18 @@
         var rbgNote = document.createElement('div');
         rbgNote.className = 'option-group note-options';
         rbgNote.style.gridColumn = '1 / -1';
-        rbgNote.innerHTML = '<span>ℹ</span><p id="removebg-status-note">Pilih <strong>AI Cloud (Poof.bg)</strong> untuk foto orang atau objek kompleks, dan <strong>Lokal Browser (Gratis)</strong> untuk screenshot atau gambar berlatar polos.</p>';
+        rbgNote.innerHTML = '<span>ℹ</span><p id="removebg-status-note"><strong>AI Cloud</strong> menghasilkan PNG transparan otomatis untuk foto orang &amp; objek kompleks. Pakai <strong>Lokal Browser (Gratis)</strong> untuk screenshot atau jika ingin mengganti warna latar.</p>';
 
         var syncRbgOptionState = function () {
           var isLocal = selEngine.value === 'local-chroma';
           lblSubject.hidden = isLocal;
+          lblBgMode.hidden = !isLocal;
           lblTolerance.hidden = !isLocal;
-          lblCustomColor.hidden = selBgMode.value !== 'custom';
+          lblCustomColor.hidden = !isLocal || selBgMode.value !== 'custom';
         };
         selEngine.addEventListener('change', syncRbgOptionState);
         selBgMode.addEventListener('change', syncRbgOptionState);
+        syncRbgOptionState();
 
         rbgGroup.append(lblEngine, lblSubject, lblBgMode, lblCustomColor, lblTolerance, rbgNote);
         el['conversion-options'].appendChild(rbgGroup);
@@ -3439,17 +3462,17 @@
             var noteEl = document.getElementById('removebg-status-note');
             if (!noteEl) return;
             if (data && data.configured) {
-              noteEl.innerHTML = '<strong>AI Cloud (Poof.bg)</strong> membersihkan foto orang, produk, dan objek kompleks secara otomatis. Gunakan <strong>Lokal Browser (Gratis)</strong> untuk screenshot atau gambar berlatar warna polos langsung di perangkat Anda.';
+              noteEl.innerHTML = '<strong>AI Cloud</strong> menghapus latar foto orang, produk, &amp; objek menjadi PNG transparan. Pilih <strong>Lokal Browser (Gratis)</strong> untuk screenshot atau latar warna solid.';
             } else {
               selEngine.value = 'local-chroma';
               syncRbgOptionState();
-              noteEl.innerHTML = '<strong>Lokal Browser (Gratis)</strong> menghapus latar screenshot dan gambar berlatar warna polos langsung di perangkat Anda. Sesuaikan <strong>Toleransi Warna Latar</strong> untuk hasil tepi gambar yang lebih rapi.';
+              noteEl.innerHTML = '<strong>Lokal Browser (Gratis)</strong> langsung menghapus latar screenshot atau gambar berlatar polos di perangkat Anda. Atur <strong>Toleransi Warna Latar</strong> bila perlu.';
             }
           })
           .catch(function () {
             var noteEl = document.getElementById('removebg-status-note');
             if (noteEl) {
-              noteEl.innerHTML = '<strong>Lokal Browser (Gratis)</strong> memproses screenshot dan latar polos langsung di perangkat Anda, sedangkan <strong>AI Cloud (Poof.bg)</strong> dirancang untuk foto orang atau objek kompleks.';
+              noteEl.innerHTML = '<strong>Lokal Browser (Gratis)</strong> cocok untuk screenshot &amp; warna latar polos, sedangkan <strong>AI Cloud</strong> untuk foto orang atau objek kompleks.';
             }
           });
 
@@ -4871,7 +4894,7 @@
 
       if (result.driveSaved && result.driveSaved.webViewLink) {
         var openDriveLink = document.createElement('a');
-        openDriveLink.className = 'download-one gdrive-save-btn';
+        openDriveLink.className = 'download-one gdrive-open-btn';
         openDriveLink.href = result.driveSaved.webViewLink;
         openDriveLink.target = '_blank';
         openDriveLink.rel = 'noopener noreferrer';
@@ -4895,10 +4918,11 @@
 
   function friendlyErrorMessage(message) {
     var text = String(message || '');
-    if (/invalid pdf|pdf structure|corrupt|damaged/i.test(text)) return 'PDF rusak atau formatnya tidak valid.';
-    if (/password|encrypted/i.test(text)) return 'PDF dilindungi kata sandi dan tidak dapat dibuka.';
-    if (/memory|canvas|allocation/i.test(text)) return 'File terlalu berat untuk memori browser. Coba PDF yang lebih kecil.';
-    return text.length > 180 ? 'File tidak dapat diproses. Periksa formatnya atau coba file lain.' : (text || 'File tidak dapat diproses.');
+    if (/invalid pdf|pdf structure|corrupt|damaged/i.test(text)) return 'File PDF ini sepertinya rusak atau tidak bisa dibuka.';
+    if (/password|encrypted/i.test(text)) return 'PDF ini terkunci kata sandi, jadi tidak bisa diproses otomatis.';
+    if (/memory|canvas|allocation/i.test(text)) return 'Ukuran file terlalu berat untuk perangkat ini. Coba pakai file yang lebih kecil ya.';
+    if (/failed to fetch|networkerror|load failed/i.test(text)) return 'Koneksi lagi terputus. Coba cek jaringan internet Anda lalu ulangi ya.';
+    return text.length > 180 ? 'File belum bisa diproses. Pastikan formatnya sesuai atau coba file lain ya.' : (text || 'File belum bisa diproses.');
   }
 
   function setStatus(msg, isError) {
@@ -4925,7 +4949,7 @@
     } else {
       if (el['progress-wrap']) el['progress-wrap'].hidden = true;
       if (state.lastFailures.length > 0) {
-        setStatus('Selesai dengan ' + state.lastFailures.length + ' file yang gagal diproses.', true);
+        setStatus('Ada ' + state.lastFailures.length + ' file yang gagal diproses.', true);
         var failed = state.lastFailures[0];
         showToast(failed.file + ': ' + friendlyErrorMessage(failed.error) + (state.lastFailures.length > 1 ? ' (dan ' + (state.lastFailures.length - 1) + ' lainnya)' : ''), 'error');
       } 
@@ -4978,9 +5002,9 @@
         var rbgEngine = rbgEngineEl ? rbgEngineEl.value : 'removebg-api';
         var rbgSubject = rbgSubjEl ? rbgSubjEl.value : 'auto';
         var rbgBgMode = rbgBgModeEl ? rbgBgModeEl.value : 'transparent';
-        var rbgBgColor = rbgBgMode === 'white'
-          ? '#ffffff'
-          : (rbgBgMode === 'custom' && rbgBgColorEl ? rbgBgColorEl.value : 'transparent');
+        var rbgBgColor = (rbgEngine === 'local-chroma')
+          ? (rbgBgMode === 'white' ? '#ffffff' : (rbgBgMode === 'custom' && rbgBgColorEl ? rbgBgColorEl.value : 'transparent'))
+          : 'transparent';
         var rbgTolerance = rbgTolEl ? parseInt(rbgTolEl.value, 10) : 34;
 
         for (var rb = 0; rb < state.files.length; rb++) {
@@ -4989,7 +5013,7 @@
             if (rbgEngine === 'local-chroma') {
               outputs.push(await removeBackgroundLocally(state.files[rb], rbgTolerance, rbgBgColor));
             } else {
-              outputs.push(await removeBackgroundViaServerApi(state.files[rb], rbgSubject, rbgBgColor));
+              outputs.push(await removeBackgroundViaServerApi(state.files[rb], rbgSubject, 'transparent'));
             }
           } catch (e) {
             state.lastFailures.push({ file: state.files[rb].name, error: e.message });
@@ -5238,7 +5262,7 @@
         mimeType: mimeType,
         filename: file.name,
         subjectType: subjectType || 'auto',
-        bgColor: bgColor || 'transparent',
+        bgColor: 'transparent',
         size: 'auto'
       })
     });
@@ -5246,9 +5270,9 @@
     var json = await res.json().catch(function () { return {}; });
     if (!res.ok || json.status !== 'success' || !json.imageBase64) {
       if (json.status === 'missing_key') {
-        throw new Error('Mode AI Cloud sedang tidak tersedia. Silakan gunakan Mode Lokal Browser (Gratis) untuk memproses gambar ini.');
+        throw new Error('Mode AI Cloud sedang belum aktif. Pakai Mode Lokal Browser (Gratis) dulu ya.');
       }
-      throw new Error(json.message || 'Gagal menghapus latar belakang dengan Mode AI Cloud.');
+      throw new Error(json.message || 'Gagal menghapus latar gambar dengan AI Cloud. Coba Mode Lokal Browser ya.');
     }
 
     var binary = atob(json.imageBase64);
@@ -5258,13 +5282,12 @@
     }
     var outBlob = new Blob([bytes], { type: 'image/png' });
     var baseName = String(file.name || 'gambar').replace(/\.[^.]+$/, '');
-    var providerLabel = json.provider === 'poof' ? 'AI Cloud (Poof.bg)' : 'AI Cloud';
     return {
       blob: outBlob,
       filename: baseName + '_nobg.png',
       sourceName: file.name,
-      isTransparentCutout: !bgColor || bgColor === 'transparent',
-      note: providerLabel + (bgColor && bgColor !== 'transparent' ? ' · Latar ' + bgColor : ' · Transparan')
+      isTransparentCutout: true,
+      note: 'AI Cloud · PNG Transparan'
     };
   }
 
