@@ -173,13 +173,29 @@
     var ua = String(navigator.userAgent || '');
     var platform = String(navigator.platform || '');
     var touch = Number(navigator.maxTouchPoints || 0);
-    if (/Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile|Tablet/i.test(ua)) {
-      return false;
-    }
-    if (/Mac/i.test(platform + ' ' + ua) && touch > 1) {
+    var uaData = navigator.userAgentData || null;
+    if (uaData && uaData.mobile === true) return false;
+    if (/Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile|Tablet|CrOS/i.test(ua)) {
       return false;
     }
     if (window.matchMedia && window.matchMedia('(hover: none) and (pointer: coarse)').matches) {
+      return false;
+    }
+    var platformHint = (uaData && uaData.platform) ? String(uaData.platform) : platform;
+    var isWindows = /^Win/i.test(platformHint) || /\bWindows NT\b/i.test(ua);
+    var isMac = (/^Mac/i.test(platformHint) || /\bMacintosh|Mac OS X\b/i.test(ua)) && touch <= 1;
+    if (!isWindows && !isMac) {
+      return false;
+    }
+    if (/Edg\/|EdgA\/|EdgiOS\/|OPR\/|Opera\/|Vivaldi\/|YaBrowser\/|SamsungBrowser\/|UCBrowser\/|DuckDuckGo\/|Firefox\/|FxiOS\/|Brave\//i.test(ua)) {
+      return false;
+    }
+    if (uaData && Array.isArray(uaData.brands) && uaData.brands.length > 0) {
+      var hasGoogleChromeBrand = uaData.brands.some(function (entry) {
+        return entry && entry.brand === 'Google Chrome';
+      });
+      if (!hasGoogleChromeBrand) return false;
+    } else if (!/Chrome\/\d+/i.test(ua) || /Chromium\//i.test(ua)) {
       return false;
     }
     return true;
