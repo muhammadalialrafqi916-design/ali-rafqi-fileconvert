@@ -78,6 +78,7 @@
     activeShareFilename: '',
     signPdf: { pdfDocument: null, pdfFile: null, pageNumber: 1, pageCount: 0, renderToken: 0, strokes: [], signatureDataUrl: '', signatureWidth: 0, signatureHeight: 0, inkColor: '#111827', penWidth: 3, xRatio: 0.60, yRatio: 0.70, wRatio: 0.28, hRatio: 0.12, opacity: 1, includeDate: false },
     zipExtract: { archiveName: '', zipInstance: null, entries: [], currentDir: '', hideMacOs: true, folderName: '', keepSubfolders: true, skippedUnsafe: 0, totalUncompressed: 0, parseToken: 0 },
+    organizePdf: { sources: [], items: [], selectedIds: {}, undoStack: [], outputMode: 'organize', extractRange: '', splitSubMode: 'single', splitChunkSize: 1, splitRanges: '', zipOutput: true, outputName: '', nextSourceSeq: 0, nextItemSeq: 0, originalSeq: 0, renderToken: 0, zoomItemId: '', zoomRenderToken: 0, dragIndex: -1, loading: false, errorMessage: '' },
     resultZipFolderFilter: '',
     processing: false,
     lastFailures: [],
@@ -126,6 +127,11 @@
       marker: 'GABUNG PDF', title: 'Gabungkan PDF', description: 'Satukan beberapa PDF mengikuti urutan file yang dipilih.',
       dropTitle: 'Tarik beberapa PDF ke sini', requirements: 'atau pilih dari perangkat · PDF · maksimal 12 file',
       accept: 'application/pdf,.pdf', extensions: ['pdf'], maxFiles: 12, runLabel: 'Gabungkan PDF'
+    },
+    'organize-pdf': {
+      marker: 'ATUR & PISAH PDF', title: 'Pisah & Atur Halaman PDF', description: 'Urutkan ulang, putar, duplikat, hapus, sisipkan halaman kosong, atau pisah PDF menjadi beberapa file langsung di browser.',
+      dropTitle: 'Tarik satu atau beberapa PDF ke sini', requirements: 'atau pilih dari perangkat · PDF · maksimal 10 file · maks. 80 MB per file',
+      accept: 'application/pdf,.pdf', extensions: ['pdf'], maxFiles: 10, runLabel: 'Simpan PDF Hasil Atur'
     },
     'video-audio': {
       marker: 'VIDEO → AUDIO', title: 'Video ke Audio', description: 'Ekstrak suara dari MP4 menjadi format Audio (WAV) murni tanpa server.',
@@ -192,24 +198,42 @@
     var ua = String(navigator.userAgent || '');
     var platform = String(navigator.platform || '');
     var touch = Number(navigator.maxTouchPoints || 0);
-    if (/Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile|Tablet/i.test(ua)) {
-      return false;
-    }
-    if (/Mac/i.test(platform + ' ' + ua) && touch > 1) {
+    var uaData = navigator.userAgentData || null;
+    if (uaData && uaData.mobile === true) return false;
+    if (/Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile|Tablet|CrOS/i.test(ua)) {
       return false;
     }
     if (window.matchMedia && window.matchMedia('(hover: none) and (pointer: coarse)').matches) {
+      return false;
+    }
+    var platformHint = (uaData && uaData.platform) ? String(uaData.platform) : platform;
+    var isWindows = /^Win/i.test(platformHint) || /\bWindows NT\b/i.test(ua);
+    var isMac = (/^Mac/i.test(platformHint) || /\bMacintosh|Mac OS X\b/i.test(ua)) && touch <= 1;
+    if (!isWindows && !isMac) {
+      return false;
+    }
+    if (/Edg\/|EdgA\/|EdgiOS\/|OPR\/|Opera\/|Vivaldi\/|YaBrowser\/|SamsungBrowser\/|UCBrowser\/|DuckDuckGo\/|Firefox\/|FxiOS\/|Brave\//i.test(ua)) {
+      return false;
+    }
+    if (uaData && Array.isArray(uaData.brands) && uaData.brands.length > 0) {
+      var hasGoogleChromeBrand = uaData.brands.some(function (entry) {
+        return entry && entry.brand === 'Google Chrome';
+      });
+      if (!hasGoogleChromeBrand) return false;
+    } else if (!/Chrome\/\d+/i.test(ua) || /Chromium\//i.test(ua)) {
       return false;
     }
     return true;
   }
 
   function updateVideoStudioCardVisibility() {
-    var card = document.getElementById('video-studio-card');
-    if (!card) return;
     var supported = isDesktopVideoStudioSupported();
-    card.hidden = !supported;
-    card.setAttribute('aria-hidden', supported ? 'false' : 'true');
+    ['video-studio-card', 'nav-video-studio-btn'].forEach(function (id) {
+      var node = document.getElementById(id);
+      if (!node) return;
+      node.hidden = !supported;
+      node.setAttribute('aria-hidden', supported ? 'false' : 'true');
+    });
   }
 
   function cacheElements() {
@@ -228,7 +252,7 @@
       'share-link-dialog', 'share-create-controls', 'share-expiry-select', 'create-share-link', 'share-link-result', 'share-file-name', 'share-expiry-display', 'share-link-input', 'share-qr-code', 'native-share-link', 'copy-share-link', 'download-qr-png', 'share-link-status',
       'gdrive-dialog', 'open-gdrive-modal', 'launch-gdrive-picker', 'gdrive-picker-status', 'gdrive-link-input', 'fetch-gdrive-file',
       // Elemen UI Navigasi Tampilan & AI Sumarice
-      'converter-workspace-view', 'ai-summarize-view', 'nav-converter-btn', 'nav-results-btn', 'nav-ai-summarize-btn',
+      'converter-workspace-view', 'ai-summarize-view', 'nav-converter-btn', 'nav-results-btn', 'nav-ai-summarize-btn', 'nav-video-studio-btn',
       'ai-drop-zone', 'ai-file-picker', 'ai-choose-files', 'ai-selected-files', 'ai-selected-file-count', 'ai-list',
       'ai-clear-files', 'ai-mode-select', 'ai-question-wrapper', 'ai-custom-question', 'run-ai-summarize', 'ai-run-label',
       'ai-work-status', 'ai-progress-wrap', 'ai-progress-label', 'ai-progress-value', 'ai-progress-bar',
@@ -524,9 +548,12 @@
       el['file-list'].addEventListener('click', function (event) {
         var removeButton = event.target.closest('[data-remove-file]');
         if (!removeButton || state.processing) return;
-        state.files.splice(Number(removeButton.dataset.removeFile), 1);
+        var removeIdx = Number(removeButton.dataset.removeFile);
+        var removedFile = state.files[removeIdx];
+        state.files.splice(removeIdx, 1);
         if (state.selectedTool === 'sign-pdf') clearSignPdfPreview();
         if (state.selectedTool === 'extract-zip') clearZipExtractState();
+        if (state.selectedTool === 'organize-pdf') removeOrganizePdfSourceByFile(removedFile);
         renderFiles();
         setStatus(state.files.length ? 'File diperbarui. Siap diproses.' : 'Pilih file untuk memulai.');
       });
@@ -1072,8 +1099,8 @@
 
   // --- KODE KONVERSI & FITUR UTAMA LAINNYA DIBAWAH INI TETAP UTUH 100% TANPA DIKURANGI ---
 
-  // Scope Google Drive: drive.file untuk akses file terpilih + drive.readonly agar Google Picker menampilkan preview gambar, video, & PDF asli
-  var GDRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.readonly';
+  // Scope Google Drive: cukup drive.file (Non-Sensitive) agar Google Picker & simpan ke Drive tetap berfungsi tanpa memicu peringatan verifikasi/audit CASA
+  var GDRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
   var gdriveConfigState = {
     loaded: false,
     configured: false,
@@ -3293,6 +3320,7 @@
     var previousTool = state.selectedTool;
     if (previousTool === 'sign-pdf' && toolName !== 'sign-pdf') clearSignPdfPreview();
     if (previousTool === 'extract-zip' && toolName !== 'extract-zip') clearZipExtractState();
+    if (previousTool === 'organize-pdf' && toolName !== 'organize-pdf') clearOrganizePdfState();
     state.selectedTool = toolName;
     var tool = tools[toolName];
 
@@ -3836,6 +3864,12 @@
         extractRoot.className = 'zip-explorer';
         el['conversion-options'].appendChild(extractRoot);
         renderZipExplorer();
+      } else if (toolName === 'organize-pdf') {
+        var organizeRoot = document.createElement('div');
+        organizeRoot.id = 'organize-pdf-root';
+        organizeRoot.className = 'organize-pdf-root';
+        el['conversion-options'].appendChild(organizeRoot);
+        renderOrganizePdfPanel();
       }
     }
 
@@ -3844,6 +3878,7 @@
       validateFilesAgainstTool();
       if (toolName === 'sign-pdf' && state.files.length) loadSignPdfPreview();
       if (toolName === 'extract-zip' && state.files.length) loadZipArchivePreview();
+      if (toolName === 'organize-pdf' && state.files.length) syncOrganizePdfFiles();
     }
   }
 
@@ -4347,6 +4382,7 @@
       renderFiles(); setStatus(state.files.length + ' file siap diproses.');
       if (state.selectedTool === 'sign-pdf') loadSignPdfPreview();
       if (state.selectedTool === 'extract-zip') loadZipArchivePreview();
+      if (state.selectedTool === 'organize-pdf') syncOrganizePdfFiles();
     }
   }
 
@@ -4370,6 +4406,10 @@
     if (state.selectedTool === 'extract-zip') {
       if (state.files.length) loadZipArchivePreview();
       else clearZipExtractState();
+    }
+    if (state.selectedTool === 'organize-pdf') {
+      if (state.files.length) syncOrganizePdfFiles();
+      else clearOrganizePdfState();
     }
   }
 
@@ -4645,6 +4685,7 @@
     clearFilePreviewCache();
     if (state.selectedTool === 'sign-pdf') clearSignPdfPreview();
     if (state.selectedTool === 'extract-zip') clearZipExtractState();
+    if (state.selectedTool === 'organize-pdf') clearOrganizePdfState();
     renderFiles();
   }
 
@@ -5036,6 +5077,13 @@
         updateProgress(10, 'Memuat library PDF...');
         await loadLibrary('https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js', 'PDFLib');
         outputs.push(await mergePdfs(state.files));
+      } else if (tool === 'organize-pdf') {
+        updateProgress(8, 'Menyiapkan mesin PDF...');
+        await loadLibrary('https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js', 'PDFLib');
+        if (state.organizePdf.outputMode === 'split' && state.organizePdf.zipOutput) {
+          await loadLibrary('https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js', 'JSZip');
+        }
+        outputs = await exportOrganizedPdfResults();
       } else if (tool === 'compress-pdf') {
         updateProgress(5, 'Menyiapkan mesin kompresi PDF...');
         await loadLibrary('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js', 'pdfjsLib');
@@ -7935,6 +7983,1462 @@
     }
     state.resultZipFolderFilter = '';
     return results;
+  }
+
+  /* ==========================================================================
+     Pisah & Atur Halaman PDF (Organize + Split PDF) — 100% Lokal di Browser
+     ========================================================================== */
+  var ORGANIZE_MAX_AUTO_THUMBS = 80;
+  var organizeZoomBound = false;
+
+  function orgNormalizeRotation(angle) {
+    var num = Number.isFinite(Number(angle)) ? Math.round(Number(angle)) : 0;
+    var mod = ((num % 360) + 360) % 360;
+    return (Math.round(mod / 90) * 90) % 360;
+  }
+
+  function orgIndexToLabel(index) {
+    var n = Math.max(0, Math.floor(Number(index) || 0));
+    var label = '';
+    do {
+      label = String.fromCharCode(65 + (n % 26)) + label;
+      n = Math.floor(n / 26) - 1;
+    } while (n >= 0);
+    return label;
+  }
+
+  function orgEffectiveSize(width, height, angle) {
+    var rot = orgNormalizeRotation(angle);
+    return (rot === 90 || rot === 270) ? { width: height, height: width } : { width: width, height: height };
+  }
+
+  function orgParsePageRanges(rawInput, maxPage) {
+    var max = Math.floor(Number(maxPage) || 0);
+    if (max <= 0) return { pages: [], error: 'Belum ada halaman PDF untuk diproses.' };
+    var cleaned = String(rawInput || '').trim();
+    if (!cleaned) return { pages: [], error: 'Masukkan nomor atau rentang halaman, misalnya: 1, 3-5, 8.' };
+    var tokens = cleaned.split(/[,;]+/).map(function (t) { return t.trim(); }).filter(Boolean);
+    if (!tokens.length) return { pages: [], error: 'Format rentang halaman tidak valid.' };
+
+    var pages = [];
+    var seen = Object.create(null);
+    for (var i = 0; i < tokens.length; i += 1) {
+      var token = tokens[i];
+      var rangeMatch = token.match(/^(\d+)\s*-\s*(\d+)$/);
+      var singleMatch = token.match(/^(\d+)$/);
+      if (rangeMatch) {
+        var start = Number(rangeMatch[1]);
+        var end = Number(rangeMatch[2]);
+        if (start < 1 || end < 1) return { pages: [], error: 'Nomor halaman harus mulai dari 1 (ditemukan "' + token + '").' };
+        if (start > max || end > max) return { pages: [], error: 'Rentang "' + token + '" melebihi jumlah halaman saat ini (' + max + ').' };
+        if (start > end) return { pages: [], error: 'Rentang terbalik "' + token + '". Gunakan urutan kecil ke besar, misalnya ' + end + '-' + start + '.' };
+        for (var p = start; p <= end; p += 1) {
+          if (!seen[p]) { seen[p] = true; pages.push(p); }
+        }
+      } else if (singleMatch) {
+        var page = Number(singleMatch[1]);
+        if (page < 1 || page > max) return { pages: [], error: 'Halaman ' + page + ' tidak tersedia (total ' + max + ' halaman).' };
+        if (!seen[page]) { seen[page] = true; pages.push(page); }
+      } else {
+        return { pages: [], error: 'Format "' + token + '" tidak dikenali. Contoh: 1, 3-5, 8.' };
+      }
+    }
+    if (!pages.length) return { pages: [], error: 'Tidak ada halaman yang cocok dengan rentang tersebut.' };
+    return { pages: pages, error: '' };
+  }
+
+  function orgParseSplitGroups(rawInput, maxPage) {
+    var max = Math.floor(Number(maxPage) || 0);
+    if (max <= 0) return { groups: [], error: 'Belum ada halaman PDF untuk dipisah.' };
+    var cleaned = String(rawInput || '').trim();
+    if (!cleaned) return { groups: [], error: 'Masukkan kelompok rentang pisah, misalnya: 1-2, 3-5, 6.' };
+    var parts = cleaned.split(/[,;]+/).map(function (p) { return p.trim(); }).filter(Boolean);
+    var groups = [];
+    for (var i = 0; i < parts.length; i += 1) {
+      var parsed = orgParsePageRanges(parts[i], max);
+      if (parsed.error) return { groups: [], error: parsed.error };
+      groups.push(parsed.pages);
+    }
+    return { groups: groups, error: '' };
+  }
+
+  function orgBuildChunkGroups(totalPages, chunkSize) {
+    var total = Math.max(0, Math.floor(Number(totalPages) || 0));
+    var size = Math.max(1, Math.floor(Number(chunkSize) || 1));
+    var groups = [];
+    for (var start = 1; start <= total; start += size) {
+      var end = Math.min(total, start + size - 1);
+      var group = [];
+      for (var p = start; p <= end; p += 1) group.push(p);
+      groups.push(group);
+    }
+    return groups;
+  }
+
+  function orgFormatPositionsRange(positions) {
+    var unique = Object.create(null);
+    var sorted = [];
+    positions.forEach(function (n) {
+      var v = Math.floor(Number(n));
+      if (v >= 1 && !unique[v]) { unique[v] = true; sorted.push(v); }
+    });
+    sorted.sort(function (a, b) { return a - b; });
+    if (!sorted.length) return '';
+    var parts = [];
+    var start = sorted[0];
+    var end = sorted[0];
+    for (var i = 1; i < sorted.length; i += 1) {
+      if (sorted[i] === end + 1) {
+        end = sorted[i];
+      } else {
+        parts.push(start === end ? String(start) : (start + '-' + end));
+        start = sorted[i];
+        end = sorted[i];
+      }
+    }
+    parts.push(start === end ? String(start) : (start + '-' + end));
+    return parts.join(', ');
+  }
+
+  function orgGetFileKey(file) {
+    return [file.name || '', file.size || 0, file.lastModified || 0].join('|');
+  }
+
+  function orgGetBaseName(filename) {
+    var name = String(filename || 'dokumen').trim();
+    var dot = name.lastIndexOf('.');
+    if (dot > 0) name = name.slice(0, dot);
+    return name || 'dokumen';
+  }
+
+  function orgSanitizeOutputBase(rawName, fallback) {
+    var cleaned = String(rawName || '')
+      .replace(/\.pdf$/i, '')
+      .replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '-')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .replace(/^[.\-\s]+|[.\-\s]+$/g, '');
+    if (!cleaned) return fallback || 'dokumen-atur';
+    return cleaned.slice(0, 80);
+  }
+
+  function orgGetSourceById(sourceId) {
+    var sources = state.organizePdf.sources;
+    for (var i = 0; i < sources.length; i += 1) {
+      if (sources[i].id === sourceId) return sources[i];
+    }
+    return null;
+  }
+
+  function orgGetSelectedItemIds() {
+    var org = state.organizePdf;
+    return org.items.filter(function (item) { return Boolean(org.selectedIds[item.id]); }).map(function (item) { return item.id; });
+  }
+
+  function orgPushUndo() {
+    var org = state.organizePdf;
+    var snapshot = {
+      items: org.items.map(function (item) {
+        return {
+          id: item.id,
+          sourceId: item.sourceId,
+          pageNumber: item.pageNumber,
+          isBlank: item.isBlank,
+          rotationDelta: item.rotationDelta,
+          originalOrder: item.originalOrder,
+          blankWidth: item.blankWidth,
+          blankHeight: item.blankHeight
+        };
+      }),
+      selectedIds: Object.assign({}, org.selectedIds)
+    };
+    org.undoStack.push(snapshot);
+    if (org.undoStack.length > 30) org.undoStack.shift();
+  }
+
+  function orgUndo() {
+    var org = state.organizePdf;
+    if (!org.undoStack.length) return;
+    var prev = org.undoStack.pop();
+    var validSources = Object.create(null);
+    org.sources.forEach(function (src) { validSources[src.id] = true; });
+    org.items = prev.items.filter(function (item) {
+      return item.isBlank || Boolean(validSources[item.sourceId]);
+    });
+    org.selectedIds = {};
+    org.items.forEach(function (item) {
+      if (prev.selectedIds[item.id]) org.selectedIds[item.id] = true;
+    });
+    renderOrganizePdfPanel();
+    orgUpdateRunButtonLabel();
+    showToast('Perubahan terakhir dibatalkan.', 'info');
+  }
+
+  function clearOrganizePdfState() {
+    var org = state.organizePdf;
+    org.renderToken += 1;
+    org.zoomRenderToken += 1;
+    org.sources.forEach(function (src) {
+      if (src.pdfDoc && typeof src.pdfDoc.destroy === 'function') {
+        try { src.pdfDoc.destroy(); } catch (e) {}
+      }
+      src.thumbs = {};
+    });
+    org.sources = [];
+    org.items = [];
+    org.selectedIds = {};
+    org.undoStack = [];
+    org.zoomItemId = '';
+    org.dragIndex = -1;
+    org.loading = false;
+    org.errorMessage = '';
+    org.outputName = '';
+    org.extractRange = '';
+    org.splitRanges = '';
+    var zoomDialog = document.getElementById('organize-pdf-zoom-dialog');
+    if (zoomDialog && zoomDialog.open && typeof zoomDialog.close === 'function') {
+      try { zoomDialog.close(); } catch (e) {}
+    }
+    if (state.selectedTool === 'organize-pdf') {
+      renderOrganizePdfPanel();
+      orgUpdateRunButtonLabel();
+    }
+  }
+
+  function removeOrganizePdfSourceByFile(file) {
+    if (!file) return;
+    var key = orgGetFileKey(file);
+    var org = state.organizePdf;
+    var removedIds = Object.create(null);
+    org.sources = org.sources.filter(function (src) {
+      if (src.fileKey === key) {
+        removedIds[src.id] = true;
+        if (src.pdfDoc && typeof src.pdfDoc.destroy === 'function') {
+          try { src.pdfDoc.destroy(); } catch (e) {}
+        }
+        return false;
+      }
+      return true;
+    });
+    if (Object.keys(removedIds).length) {
+      org.items = org.items.filter(function (item) {
+        if (removedIds[item.sourceId]) {
+          delete org.selectedIds[item.id];
+          return false;
+        }
+        return true;
+      });
+      // Hapus riwayat undo yang masih merujuk ke file yang sudah dihapus
+      org.undoStack = [];
+    }
+    org.sources.forEach(function (src, idx) {
+      src.order = idx;
+      src.label = orgIndexToLabel(idx);
+      src.colorIndex = idx % 6;
+    });
+    renderOrganizePdfPanel();
+    orgUpdateRunButtonLabel();
+  }
+
+  function orgCreateIcon(name, size) {
+    var ns = 'http://www.w3.org/2000/svg';
+    var s = size || 15;
+    var svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('width', String(s));
+    svg.setAttribute('height', String(s));
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('stroke', 'currentColor');
+    svg.setAttribute('stroke-width', '2');
+    svg.setAttribute('stroke-linecap', 'round');
+    svg.setAttribute('stroke-linejoin', 'round');
+    svg.setAttribute('aria-hidden', 'true');
+    var paths = {
+      plus: [['path', { d: 'M12 5v14' }], ['path', { d: 'M5 12h14' }]],
+      filePlus: [['path', { d: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z' }], ['path', { d: 'M14 2v6h6' }], ['path', { d: 'M12 18v-6' }], ['path', { d: 'M9 15h6' }]],
+      undo: [['path', { d: 'M3 7v6h6' }], ['path', { d: 'M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13' }]],
+      zoom: [['circle', { cx: '11', cy: '11', r: '8' }], ['path', { d: 'm21 21-4.3-4.3' }], ['path', { d: 'M11 8v6' }], ['path', { d: 'M8 11h6' }]],
+      rotate: [['path', { d: 'M21 12a9 9 0 1 1-3-6.7L21 8' }], ['path', { d: 'M21 3v5h-5' }]],
+      copy: [['rect', { x: '9', y: '9', width: '13', height: '13', rx: '2' }], ['path', { d: 'M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1' }]],
+      trash: [['path', { d: 'M3 6h18' }], ['path', { d: 'M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6' }], ['path', { d: 'M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2' }]],
+      x: [['path', { d: 'M18 6 6 18' }], ['path', { d: 'm6 6 12 12' }]],
+      left: [['path', { d: 'm15 18-6-6 6-6' }]],
+      right: [['path', { d: 'm9 18 6-6-6-6' }]]
+    };
+    (paths[name] || []).forEach(function (entry) {
+      var node = document.createElementNS(ns, entry[0]);
+      Object.keys(entry[1]).forEach(function (k) { node.setAttribute(k, entry[1][k]); });
+      svg.appendChild(node);
+    });
+    return svg;
+  }
+
+  function orgUpdateRunButtonLabel() {
+    if (state.selectedTool !== 'organize-pdf' || !el['run-label']) return;
+    var org = state.organizePdf;
+    if (org.outputMode === 'extract') {
+      el['run-label'].textContent = 'Ambil Halaman PDF';
+    } else if (org.outputMode === 'split') {
+      var willZip = Boolean(org.zipOutput && org.items.length > 1);
+      if (org.splitSubMode === 'chunk' && org.items.length <= (org.splitChunkSize || 1)) willZip = false;
+      el['run-label'].textContent = willZip ? 'Pisah & Unduh ZIP' : 'Pisah PDF';
+    } else {
+      el['run-label'].textContent = 'Simpan PDF';
+    }
+  }
+
+  async function syncOrganizePdfFiles() {
+    if (state.selectedTool !== 'organize-pdf') return;
+    var org = state.organizePdf;
+    var activeKeys = Object.create(null);
+    state.files.forEach(function (f) { activeKeys[orgGetFileKey(f)] = f; });
+
+    // Buang sumber yang sudah tidak ada di state.files
+    var keptSources = [];
+    var droppedIds = Object.create(null);
+    org.sources.forEach(function (src) {
+      if (activeKeys[src.fileKey]) {
+        keptSources.push(src);
+      } else {
+        droppedIds[src.id] = true;
+        if (src.pdfDoc && typeof src.pdfDoc.destroy === 'function') {
+          try { src.pdfDoc.destroy(); } catch (e) {}
+        }
+      }
+    });
+    org.sources = keptSources;
+    if (Object.keys(droppedIds).length) {
+      org.items = org.items.filter(function (item) { return !droppedIds[item.sourceId]; });
+    }
+
+    var existingKeys = Object.create(null);
+    org.sources.forEach(function (src) { existingKeys[src.fileKey] = true; });
+    var toLoad = state.files.filter(function (f) { return !existingKeys[orgGetFileKey(f)]; });
+
+    if (!toLoad.length) {
+      org.sources.forEach(function (src, idx) {
+        src.order = idx;
+        src.label = orgIndexToLabel(idx);
+        src.colorIndex = idx % 6;
+      });
+      renderOrganizePdfPanel();
+      orgUpdateRunButtonLabel();
+      return;
+    }
+
+    var myToken = ++org.renderToken;
+    org.loading = true;
+    org.errorMessage = '';
+    renderOrganizePdfPanel();
+
+    try {
+      await loadLibrary('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js', 'pdfjsLib');
+      configurePdfWorker();
+    } catch (libErr) {
+      if (myToken !== org.renderToken) return;
+      org.loading = false;
+      org.errorMessage = 'Gagal memuat mesin pembaca PDF. Periksa koneksi internet Anda lalu coba lagi.';
+      renderOrganizePdfPanel();
+      return;
+    }
+
+    for (var i = 0; i < toLoad.length; i += 1) {
+      if (myToken !== org.renderToken || state.selectedTool !== 'organize-pdf') return;
+      var file = toLoad[i];
+      try {
+        var buffer = await readFileAsArrayBuffer(file);
+        var bytes = new Uint8Array(buffer);
+        var loadingTask = window.pdfjsLib.getDocument({ data: bytes.slice() });
+        var pdfDoc = await loadingTask.promise;
+        if (myToken !== org.renderToken || state.selectedTool !== 'organize-pdf') {
+          if (pdfDoc && typeof pdfDoc.destroy === 'function') pdfDoc.destroy();
+          return;
+        }
+        var srcIdx = org.sources.length;
+        var srcId = 'src-' + (++org.nextSourceSeq);
+        var srcObj = {
+          id: srcId,
+          fileKey: orgGetFileKey(file),
+          file: file,
+          name: file.name,
+          pageCount: pdfDoc.numPages,
+          pdfDoc: pdfDoc,
+          bytes: bytes,
+          thumbs: {},
+          order: srcIdx,
+          label: orgIndexToLabel(srcIdx),
+          colorIndex: srcIdx % 6
+        };
+        org.sources.push(srcObj);
+        for (var p = 1; p <= pdfDoc.numPages; p += 1) {
+          org.items.push({
+            id: 'pg-' + (++org.nextItemSeq),
+            sourceId: srcId,
+            pageNumber: p,
+            isBlank: false,
+            rotationDelta: 0,
+            originalOrder: org.originalSeq++,
+            blankWidth: 595.28,
+            blankHeight: 841.89
+          });
+        }
+      } catch (err) {
+        var msg = String(err && (err.name || err.message) || '');
+        if (/Password/i.test(msg)) {
+          org.errorMessage = file.name + ' dikunci kata sandi. Buka kuncinya terlebih dahulu sebelum mengatur halaman.';
+        } else {
+          org.errorMessage = 'File ' + file.name + ' tidak bisa dibaca atau rusak.';
+        }
+        showToast(org.errorMessage, 'error');
+      }
+    }
+
+    if (!org.outputName && org.sources.length) {
+      org.outputName = orgGetBaseName(org.sources[0].name) + '-atur';
+    }
+    org.loading = false;
+    renderOrganizePdfPanel();
+    orgUpdateRunButtonLabel();
+    renderOrganizeThumbnailsAsync(myToken);
+  }
+
+  async function renderOrganizeThumbnailsAsync(token) {
+    var org = state.organizePdf;
+    var renderedCount = 0;
+    var limitReached = false;
+    for (var s = 0; s < org.sources.length; s += 1) {
+      var src = org.sources[s];
+      if (!src.pdfDoc) continue;
+      for (var p = 1; p <= src.pageCount; p += 1) {
+        if (token !== org.renderToken || state.selectedTool !== 'organize-pdf') return;
+        if (src.thumbs[p]) continue;
+        if (limitReached || renderedCount >= ORGANIZE_MAX_AUTO_THUMBS) {
+          limitReached = true;
+          src.thumbs[p] = { skipped: true };
+          document.querySelectorAll('.organize-thumb-box[data-src-id="' + src.id + '"][data-page-num="' + p + '"]').forEach(function (box) {
+            box.replaceChildren();
+            var ph = document.createElement('div');
+            ph.className = 'organize-thumb-placeholder';
+            ph.textContent = 'Hal. ' + p + ' (klik untuk lihat)';
+            box.appendChild(ph);
+          });
+          continue;
+        }
+        renderedCount += 1;
+        try {
+          var page = await src.pdfDoc.getPage(p);
+          if (token !== org.renderToken || state.selectedTool !== 'organize-pdf') return;
+          var baseVp = page.getViewport({ scale: 1 });
+          var maxDim = 210;
+          var scale = Math.min(0.65, maxDim / Math.max(baseVp.width || 1, baseVp.height || 1));
+          var vp = page.getViewport({ scale: Math.max(0.18, scale) });
+          var canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.round(vp.width));
+          canvas.height = Math.max(1, Math.round(vp.height));
+          var ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          await page.render({ canvasContext: ctx, viewport: vp }).promise;
+          var dataUrl = canvas.toDataURL('image/jpeg', 0.72);
+          src.thumbs[p] = {
+            url: dataUrl,
+            width: baseVp.width,
+            height: baseVp.height
+          };
+          // Perbarui semua kartu DOM yang menampilkan halaman sumber ini tanpa merender ulang seluruh grid
+          document.querySelectorAll('.organize-thumb-box[data-src-id="' + src.id + '"][data-page-num="' + p + '"]').forEach(function (box) {
+            var rot = Number(box.getAttribute('data-rot-delta') || 0);
+            box.replaceChildren();
+            var img = document.createElement('img');
+            img.src = dataUrl;
+            img.alt = 'Halaman ' + p + ' dari ' + src.name;
+            img.draggable = false;
+            img.style.transform = rot ? ('rotate(' + rot + 'deg)' + ((rot === 90 || rot === 270) ? ' scale(0.72)' : '')) : '';
+            box.appendChild(img);
+          });
+        } catch (err) {
+          src.thumbs[p] = { error: true };
+        }
+      }
+    }
+  }
+
+  function orgInsertBlankAfter(index) {
+    var org = state.organizePdf;
+    orgPushUndo();
+    var refItem = org.items[index] || org.items[0] || null;
+    var w = 595.28;
+    var h = 841.89;
+    if (refItem) {
+      if (refItem.isBlank) {
+        w = refItem.blankWidth || w;
+        h = refItem.blankHeight || h;
+      } else {
+        var refSrc = orgGetSourceById(refItem.sourceId);
+        var thumbMeta = refSrc && refSrc.thumbs[refItem.pageNumber];
+        if (thumbMeta && thumbMeta.width && thumbMeta.height) {
+          var eff = orgEffectiveSize(thumbMeta.width, thumbMeta.height, refItem.rotationDelta);
+          w = eff.width;
+          h = eff.height;
+        }
+      }
+    }
+    org.items.splice(index + 1, 0, {
+      id: 'pg-' + (++org.nextItemSeq),
+      sourceId: '',
+      pageNumber: 0,
+      isBlank: true,
+      rotationDelta: 0,
+      originalOrder: org.originalSeq++,
+      blankWidth: w,
+      blankHeight: h
+    });
+    renderOrganizePdfPanel();
+  }
+
+  function orgRotateItem(itemId, delta) {
+    var org = state.organizePdf;
+    var item = org.items.find(function (x) { return x.id === itemId; });
+    if (!item) return;
+    orgPushUndo();
+    item.rotationDelta = orgNormalizeRotation(item.rotationDelta + delta);
+    renderOrganizePdfPanel();
+    if (org.zoomItemId === itemId) renderOrganizeZoomModal();
+  }
+
+  function orgDuplicateItem(itemId) {
+    var org = state.organizePdf;
+    var idx = org.items.findIndex(function (x) { return x.id === itemId; });
+    if (idx === -1) return;
+    orgPushUndo();
+    var srcItem = org.items[idx];
+    var copy = {
+      id: 'pg-' + (++org.nextItemSeq),
+      sourceId: srcItem.sourceId,
+      pageNumber: srcItem.pageNumber,
+      isBlank: srcItem.isBlank,
+      rotationDelta: srcItem.rotationDelta,
+      originalOrder: org.originalSeq++,
+      blankWidth: srcItem.blankWidth,
+      blankHeight: srcItem.blankHeight
+    };
+    org.items.splice(idx + 1, 0, copy);
+    renderOrganizePdfPanel();
+    if (org.zoomItemId) renderOrganizeZoomModal();
+  }
+
+  function orgDeleteItem(itemId) {
+    var org = state.organizePdf;
+    var idx = org.items.findIndex(function (x) { return x.id === itemId; });
+    if (idx === -1) return;
+    orgPushUndo();
+    org.items.splice(idx, 1);
+    delete org.selectedIds[itemId];
+    if (org.zoomItemId === itemId) {
+      if (org.items.length) {
+        org.zoomItemId = org.items[Math.min(idx, org.items.length - 1)].id;
+        renderOrganizeZoomModal();
+      } else {
+        org.zoomItemId = '';
+        var zd = document.getElementById('organize-pdf-zoom-dialog');
+        if (zd && zd.open && typeof zd.close === 'function') zd.close();
+      }
+    }
+    renderOrganizePdfPanel();
+  }
+
+  function orgMoveItem(fromIdx, toIdx) {
+    var org = state.organizePdf;
+    if (fromIdx < 0 || toIdx < 0 || fromIdx >= org.items.length || toIdx >= org.items.length || fromIdx === toIdx) return;
+    orgPushUndo();
+    var moved = org.items.splice(fromIdx, 1)[0];
+    org.items.splice(toIdx, 0, moved);
+    renderOrganizePdfPanel();
+  }
+
+  function orgBindZoomModalEvents() {
+    if (organizeZoomBound) return;
+    organizeZoomBound = true;
+    var prevBtn = document.getElementById('organize-zoom-prev');
+    var nextBtn = document.getElementById('organize-zoom-next');
+    var rotL = document.getElementById('organize-zoom-rotate-left');
+    var rotR = document.getElementById('organize-zoom-rotate-right');
+    var dupBtn = document.getElementById('organize-zoom-dup');
+    var delBtn = document.getElementById('organize-zoom-delete');
+    if (prevBtn) prevBtn.addEventListener('click', function () {
+      var idx = state.organizePdf.items.findIndex(function (x) { return x.id === state.organizePdf.zoomItemId; });
+      if (idx > 0) { state.organizePdf.zoomItemId = state.organizePdf.items[idx - 1].id; renderOrganizeZoomModal(); }
+    });
+    if (nextBtn) nextBtn.addEventListener('click', function () {
+      var idx = state.organizePdf.items.findIndex(function (x) { return x.id === state.organizePdf.zoomItemId; });
+      if (idx !== -1 && idx < state.organizePdf.items.length - 1) { state.organizePdf.zoomItemId = state.organizePdf.items[idx + 1].id; renderOrganizeZoomModal(); }
+    });
+    if (rotL) rotL.addEventListener('click', function () {
+      if (state.organizePdf.zoomItemId) orgRotateItem(state.organizePdf.zoomItemId, -90);
+    });
+    if (rotR) rotR.addEventListener('click', function () {
+      if (state.organizePdf.zoomItemId) orgRotateItem(state.organizePdf.zoomItemId, 90);
+    });
+    if (dupBtn) dupBtn.addEventListener('click', function () {
+      if (state.organizePdf.zoomItemId) orgDuplicateItem(state.organizePdf.zoomItemId);
+    });
+    if (delBtn) delBtn.addEventListener('click', function () {
+      if (state.organizePdf.zoomItemId) orgDeleteItem(state.organizePdf.zoomItemId);
+    });
+  }
+
+  function openOrganizeZoomModal(itemId) {
+    orgBindZoomModalEvents();
+    var dialog = document.getElementById('organize-pdf-zoom-dialog');
+    if (!dialog) return;
+    state.organizePdf.zoomItemId = itemId;
+    if (!dialog.open && typeof dialog.showModal === 'function') dialog.showModal();
+    renderOrganizeZoomModal();
+  }
+
+  async function renderOrganizeZoomModal() {
+    var org = state.organizePdf;
+    var idx = org.items.findIndex(function (x) { return x.id === org.zoomItemId; });
+    if (idx === -1) return;
+    var item = org.items[idx];
+    var src = item.isBlank ? null : orgGetSourceById(item.sourceId);
+
+    var metaEl = document.getElementById('organize-zoom-meta');
+    var titleEl = document.getElementById('organize-zoom-title');
+    var canvas = document.getElementById('organize-zoom-canvas');
+    var blankEl = document.getElementById('organize-zoom-blank');
+    var loadingEl = document.getElementById('organize-zoom-loading');
+    var prevBtn = document.getElementById('organize-zoom-prev');
+    var nextBtn = document.getElementById('organize-zoom-next');
+
+    if (prevBtn) prevBtn.disabled = idx <= 0;
+    if (nextBtn) nextBtn.disabled = idx >= org.items.length - 1;
+    if (metaEl) metaEl.textContent = 'Halaman ' + (idx + 1) + ' dari ' + org.items.length + (item.rotationDelta ? (' · Diputar ' + item.rotationDelta + '°') : '');
+    if (titleEl) titleEl.textContent = item.isBlank ? 'Halaman Kosong' : ((src ? src.name : 'PDF') + ' — Hal. ' + item.pageNumber);
+
+    if (item.isBlank || !src || !src.pdfDoc) {
+      if (canvas) canvas.hidden = true;
+      if (loadingEl) loadingEl.hidden = true;
+      if (blankEl) blankEl.hidden = false;
+      return;
+    }
+
+    if (blankEl) blankEl.hidden = true;
+    if (canvas) canvas.hidden = true;
+    if (loadingEl) loadingEl.hidden = false;
+
+    var myZoomToken = ++org.zoomRenderToken;
+    try {
+      var page = await src.pdfDoc.getPage(item.pageNumber);
+      if (myZoomToken !== org.zoomRenderToken) return;
+      var baseRotation = Number(page.rotate || 0);
+      var totalRotation = orgNormalizeRotation(baseRotation + item.rotationDelta);
+      var rawVp = page.getViewport({ scale: 1, rotation: totalRotation });
+      var scale = Math.min(1.6, 680 / Math.max(rawVp.width || 1, 1));
+      var vp = page.getViewport({ scale: Math.max(0.5, scale), rotation: totalRotation });
+      canvas.width = Math.max(1, Math.round(vp.width));
+      canvas.height = Math.max(1, Math.round(vp.height));
+      var ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      await page.render({ canvasContext: ctx, viewport: vp }).promise;
+      if (myZoomToken !== org.zoomRenderToken) return;
+      canvas.hidden = false;
+      if (loadingEl) loadingEl.hidden = true;
+    } catch (e) {
+      if (myZoomToken !== org.zoomRenderToken) return;
+      if (loadingEl) loadingEl.textContent = 'Gagal merender pratinjau halaman.';
+    }
+  }
+
+  function renderOrganizePdfPanel() {
+    var root = document.getElementById('organize-pdf-root');
+    if (!root) return;
+    var org = state.organizePdf;
+    root.replaceChildren();
+
+    if (!state.files.length && !org.items.length) {
+      var empty = document.createElement('div');
+      empty.className = 'organize-empty';
+      empty.textContent = 'Pilih atau tarik file PDF di atas untuk melihat halaman, mengatur urutan, memutar, menghapus, menambah halaman kosong, atau memisah file.';
+      root.appendChild(empty);
+      return;
+    }
+
+    var layout = document.createElement('div');
+    layout.className = 'organize-layout';
+
+    /* ==== STAGE KIRI: Toolbar Ringkas + Grid Halaman ==== */
+    var stage = document.createElement('div');
+    stage.className = 'organize-stage';
+
+    var toolbar = document.createElement('div');
+    toolbar.className = 'organize-toolbar';
+
+    var leftGroup = document.createElement('div');
+    leftGroup.className = 'organize-toolbar-group is-left';
+
+    var addPdfBtn = document.createElement('button');
+    addPdfBtn.type = 'button';
+    addPdfBtn.className = 'organize-btn is-primary';
+    var addPdfLabel = document.createElement('span');
+    addPdfLabel.textContent = 'Tambah PDF';
+    addPdfBtn.append(orgCreateIcon('plus', 15), addPdfLabel);
+    addPdfBtn.addEventListener('click', function () {
+      if (el['file-picker']) el['file-picker'].click();
+    });
+
+    var addBlankBtn = document.createElement('button');
+    addBlankBtn.type = 'button';
+    addBlankBtn.className = 'organize-btn';
+    addBlankBtn.title = 'Tambahkan halaman kosong di akhir dokumen';
+    var addBlankLabel = document.createElement('span');
+    addBlankLabel.textContent = 'Hal. kosong';
+    addBlankBtn.append(orgCreateIcon('filePlus', 15), addBlankLabel);
+    addBlankBtn.addEventListener('click', function () {
+      orgInsertBlankAfter(org.items.length - 1);
+    });
+
+    var undoBtn = document.createElement('button');
+    undoBtn.type = 'button';
+    undoBtn.className = 'organize-btn is-ghost';
+    undoBtn.disabled = !org.undoStack.length;
+    undoBtn.title = 'Batalkan perubahan terakhir';
+    var undoLabel = document.createElement('span');
+    undoLabel.textContent = org.undoStack.length ? ('Undo (' + org.undoStack.length + ')') : 'Undo';
+    undoBtn.append(orgCreateIcon('undo', 15), undoLabel);
+    undoBtn.addEventListener('click', orgUndo);
+
+    leftGroup.append(addPdfBtn, addBlankBtn, undoBtn);
+
+    var rightGroup = document.createElement('div');
+    rightGroup.className = 'organize-toolbar-group is-right';
+
+    var sortSelect = document.createElement('select');
+    sortSelect.className = 'organize-select';
+    sortSelect.setAttribute('aria-label', 'Atur semua halaman');
+    [
+      { value: '', label: 'Atur' },
+      { value: 'orig', label: 'Urut awal' },
+      { value: 'reverse', label: 'Balik' }
+    ].concat(org.sources.length > 1 ? [{ value: 'byfile', label: 'Per file' }] : [])
+      .concat([{ value: 'rotateAll', label: 'Putar 90°' }])
+      .forEach(function (opt) {
+        var o = document.createElement('option');
+        o.value = opt.value;
+        o.textContent = opt.label;
+        sortSelect.appendChild(o);
+      });
+    sortSelect.addEventListener('change', function () {
+      var act = sortSelect.value;
+      sortSelect.value = '';
+      if (!act || !org.items.length) return;
+      orgPushUndo();
+      if (act === 'orig') {
+        org.items.sort(function (a, b) { return a.originalOrder - b.originalOrder; });
+      } else if (act === 'reverse') {
+        org.items.reverse();
+      } else if (act === 'byfile') {
+        org.items.sort(function (a, b) {
+          if (a.isBlank !== b.isBlank) return a.isBlank ? 1 : -1;
+          var sa = orgGetSourceById(a.sourceId);
+          var sb = orgGetSourceById(b.sourceId);
+          var oa = sa ? sa.order : 9999;
+          var ob = sb ? sb.order : 9999;
+          if (oa !== ob) return oa - ob;
+          return a.pageNumber - b.pageNumber || a.originalOrder - b.originalOrder;
+        });
+      } else if (act === 'rotateAll') {
+        org.items.forEach(function (it) { it.rotationDelta = orgNormalizeRotation(it.rotationDelta + 90); });
+      }
+      renderOrganizePdfPanel();
+    });
+
+    var presetSelect = document.createElement('select');
+    presetSelect.className = 'organize-select';
+    presetSelect.setAttribute('aria-label', 'Pilih halaman');
+    [
+      { value: '', label: 'Pilih' },
+      { value: 'all', label: 'Semua' },
+      { value: 'odd', label: 'Ganjil' },
+      { value: 'even', label: 'Genap' },
+      { value: 'none', label: 'Batal' }
+    ].forEach(function (opt) {
+      var o = document.createElement('option');
+      o.value = opt.value;
+      o.textContent = opt.label;
+      presetSelect.appendChild(o);
+    });
+    presetSelect.addEventListener('change', function () {
+      var mode = presetSelect.value;
+      if (!mode) return;
+      org.selectedIds = {};
+      if (mode !== 'none') {
+        org.items.forEach(function (it, idx) {
+          var pos = idx + 1;
+          if (mode === 'all' || (mode === 'odd' && pos % 2 === 1) || (mode === 'even' && pos % 2 === 0)) {
+            org.selectedIds[it.id] = true;
+          }
+        });
+      }
+      renderOrganizePdfPanel();
+    });
+
+    rightGroup.append(sortSelect, presetSelect);
+    toolbar.append(leftGroup, rightGroup);
+    stage.appendChild(toolbar);
+
+    var selectedIds = orgGetSelectedItemIds();
+    if (selectedIds.length) {
+      var selBar = document.createElement('div');
+      selBar.className = 'organize-selection-bar';
+
+      var selCount = document.createElement('span');
+      selCount.className = 'organize-selection-count';
+      selCount.textContent = selectedIds.length + ' halaman dipilih';
+
+      var selActions = document.createElement('div');
+      selActions.className = 'organize-selection-actions';
+
+      var rotSelBtn = document.createElement('button');
+      rotSelBtn.type = 'button';
+      rotSelBtn.className = 'organize-btn';
+      rotSelBtn.textContent = 'Putar 90°';
+      rotSelBtn.addEventListener('click', function () {
+        orgPushUndo();
+        org.items.forEach(function (it) {
+          if (org.selectedIds[it.id]) it.rotationDelta = orgNormalizeRotation(it.rotationDelta + 90);
+        });
+        renderOrganizePdfPanel();
+      });
+
+      var extractSelBtn = document.createElement('button');
+      extractSelBtn.type = 'button';
+      extractSelBtn.className = 'organize-btn';
+      extractSelBtn.textContent = 'Ambil';
+      extractSelBtn.addEventListener('click', function () {
+        var positions = [];
+        org.items.forEach(function (it, idx) { if (org.selectedIds[it.id]) positions.push(idx + 1); });
+        org.outputMode = 'extract';
+        org.extractRange = orgFormatPositionsRange(positions);
+        renderOrganizePdfPanel();
+        orgUpdateRunButtonLabel();
+      });
+
+      var delSelBtn = document.createElement('button');
+      delSelBtn.type = 'button';
+      delSelBtn.className = 'organize-btn is-danger';
+      delSelBtn.textContent = 'Hapus';
+      delSelBtn.addEventListener('click', function () {
+        orgPushUndo();
+        org.items = org.items.filter(function (it) { return !org.selectedIds[it.id]; });
+        org.selectedIds = {};
+        renderOrganizePdfPanel();
+      });
+
+      selActions.append(rotSelBtn, extractSelBtn, delSelBtn);
+      selBar.append(selCount, selActions);
+      stage.appendChild(selBar);
+    }
+
+    if (org.errorMessage) {
+      var errBanner = document.createElement('p');
+      errBanner.className = 'organize-range-error';
+      errBanner.style.marginBottom = '.75rem';
+      errBanner.textContent = org.errorMessage;
+      stage.appendChild(errBanner);
+    }
+
+    if (org.loading) {
+      var loadingNote = document.createElement('div');
+      loadingNote.className = 'organize-empty';
+      loadingNote.textContent = 'Membaca halaman PDF…';
+      stage.appendChild(loadingNote);
+    } else if (!org.items.length) {
+      var noPages = document.createElement('div');
+      noPages.className = 'organize-empty';
+      noPages.textContent = 'Semua halaman dihapus. Klik Undo, Hal. kosong, atau Reset urutan untuk memulihkan.';
+      stage.appendChild(noPages);
+    } else {
+      var grid = document.createElement('div');
+      grid.className = 'organize-grid';
+
+      org.items.forEach(function (item, idx) {
+        var src = item.isBlank ? null : orgGetSourceById(item.sourceId);
+        var colorIdx = src ? src.colorIndex : 0;
+
+        var wrap = document.createElement('div');
+        wrap.className = 'organize-card-wrap';
+
+        var card = document.createElement('div');
+        card.className = 'organize-card' + (item.isBlank ? ' is-blank' : '') + (org.selectedIds[item.id] ? ' is-selected' : '');
+        card.setAttribute('data-src-color', String(colorIdx));
+        card.draggable = true;
+
+        card.addEventListener('dragstart', function (ev) {
+          org.dragIndex = idx;
+          card.classList.add('is-dragging');
+          if (ev.dataTransfer) {
+            ev.dataTransfer.effectAllowed = 'move';
+            try { ev.dataTransfer.setData('text/plain', String(idx)); } catch (e) {}
+          }
+        });
+        card.addEventListener('dragend', function () {
+          org.dragIndex = -1;
+          card.classList.remove('is-dragging');
+          grid.querySelectorAll('.is-drop-target').forEach(function (n) { n.classList.remove('is-drop-target'); });
+        });
+        card.addEventListener('dragover', function (ev) {
+          if (org.dragIndex === -1 || org.dragIndex === idx) return;
+          ev.preventDefault();
+          if (ev.dataTransfer) ev.dataTransfer.dropEffect = 'move';
+          card.classList.add('is-drop-target');
+        });
+        card.addEventListener('dragleave', function () {
+          card.classList.remove('is-drop-target');
+        });
+        card.addEventListener('drop', function (ev) {
+          ev.preventDefault();
+          card.classList.remove('is-drop-target');
+          var fromIdx = org.dragIndex;
+          org.dragIndex = -1;
+          if (fromIdx !== -1 && fromIdx !== idx) {
+            orgMoveItem(fromIdx, idx);
+          }
+        });
+
+        var cardHead = document.createElement('div');
+        cardHead.className = 'organize-card-head';
+
+        var checkWrap = document.createElement('label');
+        checkWrap.className = 'organize-card-check';
+        checkWrap.title = 'Pilih halaman ' + (idx + 1);
+        var cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.checked = Boolean(org.selectedIds[item.id]);
+        cb.addEventListener('change', function () {
+          if (cb.checked) org.selectedIds[item.id] = true;
+          else delete org.selectedIds[item.id];
+          renderOrganizePdfPanel();
+        });
+        checkWrap.appendChild(cb);
+
+        var posNum = document.createElement('span');
+        posNum.className = 'organize-pos-num';
+        posNum.textContent = String(idx + 1);
+        posNum.title = 'Urutan halaman saat disimpan';
+
+        cardHead.append(checkWrap, posNum);
+
+        var thumbBox = document.createElement('div');
+        thumbBox.className = 'organize-thumb-box';
+        thumbBox.title = 'Klik untuk memperbesar';
+        thumbBox.addEventListener('click', function () { openOrganizeZoomModal(item.id); });
+
+        if (item.isBlank) {
+          var blankSheet = document.createElement('div');
+          blankSheet.className = 'organize-blank-sheet';
+          blankSheet.textContent = 'Kosong';
+          if (item.rotationDelta) {
+            blankSheet.style.transform = 'rotate(' + item.rotationDelta + 'deg)' + ((item.rotationDelta === 90 || item.rotationDelta === 270) ? ' scale(0.72)' : '');
+          }
+          thumbBox.appendChild(blankSheet);
+        } else {
+          thumbBox.setAttribute('data-src-id', item.sourceId);
+          thumbBox.setAttribute('data-page-num', String(item.pageNumber));
+          thumbBox.setAttribute('data-rot-delta', String(item.rotationDelta));
+          var cachedThumb = src && src.thumbs[item.pageNumber];
+          if (cachedThumb && cachedThumb.url) {
+            var img = document.createElement('img');
+            img.src = cachedThumb.url;
+            img.alt = 'Halaman ' + item.pageNumber + ' dari ' + (src ? src.name : 'PDF');
+            img.draggable = false;
+            if (item.rotationDelta) {
+              img.style.transform = 'rotate(' + item.rotationDelta + 'deg)' + ((item.rotationDelta === 90 || item.rotationDelta === 270) ? ' scale(0.72)' : '');
+            }
+            thumbBox.appendChild(img);
+          } else {
+            var ph = document.createElement('div');
+            ph.className = 'organize-thumb-placeholder';
+            ph.textContent = cachedThumb && cachedThumb.error
+              ? ('Hal. ' + item.pageNumber + ' (gagal dimuat)')
+              : (cachedThumb && cachedThumb.skipped ? ('Hal. ' + item.pageNumber + ' (klik untuk lihat)') : ('Memuat hal. ' + item.pageNumber + '…'));
+            thumbBox.appendChild(ph);
+          }
+        }
+
+        var metaRow = document.createElement('div');
+        metaRow.className = 'organize-card-meta';
+        var srcLabel = document.createElement('span');
+        srcLabel.className = 'organize-source-label';
+        if (!item.isBlank && org.sources.length > 1 && src) {
+          var dot = document.createElement('span');
+          dot.className = 'organize-src-dot';
+          dot.setAttribute('aria-hidden', 'true');
+          srcLabel.appendChild(dot);
+          srcLabel.appendChild(document.createTextNode(src.label + ' · Hal. ' + item.pageNumber));
+        } else {
+          srcLabel.textContent = item.isBlank ? 'Hal. kosong' : ('Hal. ' + item.pageNumber);
+        }
+        metaRow.appendChild(srcLabel);
+        if (item.rotationDelta) {
+          var rotText = document.createElement('span');
+          rotText.className = 'organize-rot-text';
+          rotText.textContent = item.rotationDelta + '°';
+          metaRow.appendChild(rotText);
+        }
+
+        var actionsRow = document.createElement('div');
+        actionsRow.className = 'organize-card-actions';
+
+        var zoomBtn = document.createElement('button');
+        zoomBtn.type = 'button';
+        zoomBtn.className = 'organize-action-btn';
+        zoomBtn.title = 'Perbesar halaman';
+        zoomBtn.setAttribute('aria-label', 'Perbesar halaman ' + (idx + 1));
+        zoomBtn.appendChild(orgCreateIcon('zoom', 15));
+        zoomBtn.addEventListener('click', function () { openOrganizeZoomModal(item.id); });
+
+        var rotBtn = document.createElement('button');
+        rotBtn.type = 'button';
+        rotBtn.className = 'organize-action-btn';
+        rotBtn.title = 'Putar 90° kanan';
+        rotBtn.setAttribute('aria-label', 'Putar halaman ' + (idx + 1));
+        rotBtn.appendChild(orgCreateIcon('rotate', 15));
+        rotBtn.addEventListener('click', function () { orgRotateItem(item.id, 90); });
+
+        var dupBtn = document.createElement('button');
+        dupBtn.type = 'button';
+        dupBtn.className = 'organize-action-btn';
+        dupBtn.title = 'Duplikat halaman';
+        dupBtn.setAttribute('aria-label', 'Duplikat halaman ' + (idx + 1));
+        dupBtn.appendChild(orgCreateIcon('copy', 15));
+        dupBtn.addEventListener('click', function () { orgDuplicateItem(item.id); });
+
+        var delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'organize-action-btn is-danger';
+        delBtn.title = 'Hapus halaman';
+        delBtn.setAttribute('aria-label', 'Hapus halaman ' + (idx + 1));
+        delBtn.appendChild(orgCreateIcon('trash', 15));
+        delBtn.addEventListener('click', function () { orgDeleteItem(item.id); });
+
+        actionsRow.append(zoomBtn, rotBtn, dupBtn, delBtn);
+
+        var moveRow = document.createElement('div');
+        moveRow.className = 'organize-move-row';
+        var leftBtn = document.createElement('button');
+        leftBtn.type = 'button';
+        leftBtn.className = 'organize-action-btn';
+        leftBtn.title = 'Geser ke kiri';
+        leftBtn.setAttribute('aria-label', 'Geser halaman ' + (idx + 1) + ' ke kiri');
+        leftBtn.disabled = idx === 0;
+        leftBtn.appendChild(orgCreateIcon('left', 14));
+        leftBtn.addEventListener('click', function () { orgMoveItem(idx, idx - 1); });
+
+        var rightBtn = document.createElement('button');
+        rightBtn.type = 'button';
+        rightBtn.className = 'organize-action-btn';
+        rightBtn.title = 'Geser ke kanan';
+        rightBtn.setAttribute('aria-label', 'Geser halaman ' + (idx + 1) + ' ke kanan');
+        rightBtn.disabled = idx === org.items.length - 1;
+        rightBtn.appendChild(orgCreateIcon('right', 14));
+        rightBtn.addEventListener('click', function () { orgMoveItem(idx, idx + 1); });
+
+        moveRow.append(leftBtn, rightBtn);
+
+        card.append(cardHead, thumbBox, metaRow, actionsRow, moveRow);
+
+        var insertAfterBtn = document.createElement('button');
+        insertAfterBtn.type = 'button';
+        insertAfterBtn.className = 'organize-insert-btn';
+        insertAfterBtn.title = 'Sisipkan halaman kosong di sini';
+        insertAfterBtn.setAttribute('aria-label', 'Sisipkan halaman kosong setelah halaman ' + (idx + 1));
+        insertAfterBtn.textContent = '+';
+        insertAfterBtn.addEventListener('click', function () { orgInsertBlankAfter(idx); });
+
+        wrap.append(card, insertAfterBtn);
+        grid.appendChild(wrap);
+      });
+
+      stage.appendChild(grid);
+    }
+
+    /* ==== PANEL KANAN: File + Mode Output ==== */
+    var side = document.createElement('aside');
+    side.className = 'organize-side-panel';
+
+    var fileSection = document.createElement('div');
+    fileSection.className = 'organize-side-section';
+
+    var sideHead = document.createElement('div');
+    sideHead.className = 'organize-side-head';
+    var sideTitle = document.createElement('h3');
+    sideTitle.textContent = 'File (' + org.sources.length + ')';
+    var resetAllBtn = document.createElement('button');
+    resetAllBtn.type = 'button';
+    resetAllBtn.className = 'organize-text-btn is-danger';
+    resetAllBtn.textContent = 'Reset urutan';
+    resetAllBtn.addEventListener('click', function () {
+      if (!org.sources.length) return;
+      orgPushUndo();
+      org.items = [];
+      org.selectedIds = {};
+      org.originalSeq = 0;
+      org.sources.forEach(function (src) {
+        for (var p = 1; p <= src.pageCount; p += 1) {
+          org.items.push({
+            id: 'pg-' + (++org.nextItemSeq),
+            sourceId: src.id,
+            pageNumber: p,
+            isBlank: false,
+            rotationDelta: 0,
+            originalOrder: org.originalSeq++,
+            blankWidth: 595.28,
+            blankHeight: 841.89
+          });
+        }
+      });
+      renderOrganizePdfPanel();
+      showToast('Urutan halaman dikembalikan ke awal.', 'info');
+    });
+    sideHead.append(sideTitle, resetAllBtn);
+    fileSection.appendChild(sideHead);
+
+    var fileList = document.createElement('div');
+    fileList.className = 'organize-file-list';
+    org.sources.forEach(function (src) {
+      var row = document.createElement('div');
+      row.className = 'organize-file-row';
+      row.setAttribute('data-src-color', String(src.colorIndex));
+
+      var letter = document.createElement('span');
+      letter.className = 'organize-file-letter';
+      letter.textContent = src.label;
+
+      var copy = document.createElement('div');
+      copy.className = 'organize-file-copy';
+      var strong = document.createElement('strong');
+      strong.textContent = src.name;
+      strong.title = src.name;
+      var sm = document.createElement('small');
+      sm.textContent = src.pageCount + ' hal · ' + formatBytes(src.file.size);
+      copy.append(strong, sm);
+
+      var rmBtn = document.createElement('button');
+      rmBtn.type = 'button';
+      rmBtn.className = 'organize-action-btn organize-file-remove is-danger';
+      rmBtn.title = 'Hapus file ' + src.name;
+      rmBtn.setAttribute('aria-label', 'Hapus file ' + src.name);
+      rmBtn.appendChild(orgCreateIcon('x', 14));
+      rmBtn.addEventListener('click', function () {
+        state.files = state.files.filter(function (f) { return orgGetFileKey(f) !== src.fileKey; });
+        removeOrganizePdfSourceByFile(src.file);
+        renderFiles();
+      });
+
+      row.append(letter, copy, rmBtn);
+      fileList.appendChild(row);
+    });
+    fileSection.appendChild(fileList);
+    side.appendChild(fileSection);
+
+    var exportSection = document.createElement('div');
+    exportSection.className = 'organize-side-section';
+
+    var expTitle = document.createElement('h3');
+    expTitle.className = 'organize-side-title';
+    expTitle.textContent = 'Hasil akhir';
+    exportSection.appendChild(expTitle);
+
+    var modeList = document.createElement('div');
+    modeList.className = 'organize-mode-list';
+    modeList.setAttribute('role', 'radiogroup');
+    modeList.setAttribute('aria-label', 'Pilih mode hasil PDF');
+    [
+      { id: 'organize', label: 'Gabungkan jadi 1 PDF' },
+      { id: 'extract', label: 'Ambil halaman pilihan' },
+      { id: 'split', label: 'Pisahkan ke beberapa PDF' }
+    ].forEach(function (mode) {
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.setAttribute('role', 'radio');
+      btn.setAttribute('aria-checked', String(org.outputMode === mode.id));
+      btn.className = 'organize-mode-row' + (org.outputMode === mode.id ? ' is-active' : '');
+      var radio = document.createElement('span');
+      radio.className = 'organize-radio-dot';
+      radio.setAttribute('aria-hidden', 'true');
+      var lSpan = document.createElement('span');
+      lSpan.textContent = mode.label;
+      btn.append(radio, lSpan);
+      btn.addEventListener('click', function () {
+        org.outputMode = mode.id;
+        renderOrganizePdfPanel();
+        orgUpdateRunButtonLabel();
+      });
+      modeList.appendChild(btn);
+    });
+    exportSection.appendChild(modeList);
+
+    var subOpts = document.createElement('div');
+    subOpts.className = 'organize-sub-options';
+
+    var nameLabel = document.createElement('label');
+    nameLabel.className = 'organize-field';
+    nameLabel.textContent = 'Nama file';
+    var nameInput = document.createElement('input');
+    nameInput.type = 'text';
+    nameInput.placeholder = 'dokumen-atur';
+    nameInput.value = org.outputName;
+    nameInput.addEventListener('input', function () { org.outputName = nameInput.value; });
+    nameLabel.appendChild(nameInput);
+    subOpts.appendChild(nameLabel);
+
+    if (org.outputMode === 'extract') {
+      var exLabel = document.createElement('label');
+      exLabel.className = 'organize-field';
+      exLabel.textContent = 'Nomor halaman (1–' + org.items.length + ')';
+      var exInput = document.createElement('input');
+      exInput.type = 'text';
+      exInput.placeholder = 'Contoh: 1, 3-5, 8';
+      exInput.value = org.extractRange;
+      var exErr = document.createElement('p');
+      exErr.className = 'organize-range-error';
+      exErr.hidden = true;
+      var updateExError = function () {
+        if (!org.extractRange.trim()) { exErr.hidden = true; return; }
+        var res = orgParsePageRanges(org.extractRange, org.items.length);
+        exErr.hidden = !res.error;
+        exErr.textContent = res.error || '';
+      };
+      exInput.addEventListener('input', function () {
+        org.extractRange = exInput.value;
+        updateExError();
+      });
+      exLabel.appendChild(exInput);
+      subOpts.appendChild(exLabel);
+      updateExError();
+      subOpts.appendChild(exErr);
+
+      var exHint = document.createElement('p');
+      exHint.className = 'organize-range-hint';
+      exHint.textContent = 'Ikuti angka urutan di pojok kanan atas tiap halaman.';
+      subOpts.appendChild(exHint);
+    } else if (org.outputMode === 'split') {
+      var subLabel = document.createElement('label');
+      subLabel.className = 'organize-field';
+      subLabel.textContent = 'Cara pisah';
+      var subSelect = document.createElement('select');
+      [
+        { value: 'single', label: '1 halaman per file' },
+        { value: 'chunk', label: 'Per beberapa halaman' },
+        { value: 'ranges', label: 'Rentang khusus' }
+      ].forEach(function (opt) {
+        var o = document.createElement('option');
+        o.value = opt.value;
+        o.textContent = opt.label;
+        subSelect.appendChild(o);
+      });
+      subSelect.value = org.splitSubMode;
+      subSelect.addEventListener('change', function () {
+        org.splitSubMode = subSelect.value;
+        renderOrganizePdfPanel();
+        orgUpdateRunButtonLabel();
+      });
+      subLabel.appendChild(subSelect);
+      subOpts.appendChild(subLabel);
+
+      if (org.splitSubMode === 'chunk') {
+        var chunkLabel = document.createElement('label');
+        chunkLabel.className = 'organize-field';
+        chunkLabel.textContent = 'Jumlah halaman per file';
+        var chunkInput = document.createElement('input');
+        chunkInput.type = 'number';
+        chunkInput.min = '1';
+        chunkInput.max = String(Math.max(1, org.items.length));
+        chunkInput.value = String(org.splitChunkSize || 1);
+        chunkInput.addEventListener('input', function () {
+          org.splitChunkSize = Math.max(1, Math.floor(Number(chunkInput.value) || 1));
+          orgUpdateRunButtonLabel();
+        });
+        chunkLabel.appendChild(chunkInput);
+        subOpts.appendChild(chunkLabel);
+      } else if (org.splitSubMode === 'ranges') {
+        var rgLabel = document.createElement('label');
+        rgLabel.className = 'organize-field';
+        rgLabel.textContent = 'Rentang (1–' + org.items.length + ')';
+        var rgInput = document.createElement('input');
+        rgInput.type = 'text';
+        rgInput.placeholder = 'Contoh: 1-2, 3-5, 6';
+        rgInput.value = org.splitRanges;
+        var rgErr = document.createElement('p');
+        rgErr.className = 'organize-range-error';
+        rgErr.hidden = true;
+        var updateRgError = function () {
+          if (!org.splitRanges.trim()) { rgErr.hidden = true; return; }
+          var res = orgParseSplitGroups(org.splitRanges, org.items.length);
+          rgErr.hidden = !res.error;
+          rgErr.textContent = res.error || '';
+        };
+        rgInput.addEventListener('input', function () {
+          org.splitRanges = rgInput.value;
+          updateRgError();
+        });
+        rgLabel.appendChild(rgInput);
+        subOpts.appendChild(rgLabel);
+        updateRgError();
+        subOpts.appendChild(rgErr);
+
+        var rgHint = document.createElement('p');
+        rgHint.className = 'organize-range-hint';
+        rgHint.textContent = 'Pisahkan tiap file dengan tanda koma.';
+        subOpts.appendChild(rgHint);
+      }
+
+      var zipCheckLabel = document.createElement('label');
+      zipCheckLabel.className = 'organize-inline-check';
+      var zipCheck = document.createElement('input');
+      zipCheck.type = 'checkbox';
+      zipCheck.checked = Boolean(org.zipOutput);
+      zipCheck.addEventListener('change', function () {
+        org.zipOutput = zipCheck.checked;
+        orgUpdateRunButtonLabel();
+      });
+      var zipCheckText = document.createElement('span');
+      zipCheckText.textContent = 'Simpan semua dalam 1 file ZIP';
+      zipCheckLabel.append(zipCheck, zipCheckText);
+      subOpts.appendChild(zipCheckLabel);
+    }
+
+    exportSection.appendChild(subOpts);
+
+    var summaryLine = document.createElement('p');
+    summaryLine.className = 'organize-summary-line';
+    var blankCount = org.items.filter(function (x) { return x.isBlank; }).length;
+    summaryLine.textContent = org.items.length + ' halaman' + (blankCount ? (' · ' + blankCount + ' kosong') : '');
+    exportSection.appendChild(summaryLine);
+
+    side.appendChild(exportSection);
+    layout.append(stage, side);
+    root.appendChild(layout);
+  }
+
+  async function orgBuildPdfBytesFromItems(pageItems, loadedPdfLibDocs) {
+    var outDoc = await window.PDFLib.PDFDocument.create();
+    for (var i = 0; i < pageItems.length; i += 1) {
+      var item = pageItems[i];
+      if (item.isBlank) {
+        var eff = orgEffectiveSize(item.blankWidth || 595.28, item.blankHeight || 841.89, item.rotationDelta);
+        outDoc.addPage([eff.width, eff.height]);
+      } else {
+        var srcDoc = loadedPdfLibDocs[item.sourceId];
+        if (!srcDoc) throw new Error('Dokumen sumber tidak ditemukan.');
+        var copiedPages = await outDoc.copyPages(srcDoc, [item.pageNumber - 1]);
+        var page = copiedPages[0];
+        var existingAngle = page.getRotation ? Number(page.getRotation().angle || 0) : 0;
+        var finalAngle = orgNormalizeRotation(existingAngle + (item.rotationDelta || 0));
+        page.setRotation(window.PDFLib.degrees(finalAngle));
+        outDoc.addPage(page);
+      }
+    }
+    return await outDoc.save();
+  }
+
+  async function exportOrganizedPdfResults() {
+    var org = state.organizePdf;
+    if (!org.items.length) {
+      throw new Error('Belum ada halaman untuk disimpan. Tambahkan file PDF atau halaman kosong terlebih dahulu.');
+    }
+
+    var baseName = orgSanitizeOutputBase(org.outputName, 'dokumen-atur');
+    var groups = [];
+
+    if (org.outputMode === 'extract') {
+      var exParsed = orgParsePageRanges(org.extractRange, org.items.length);
+      if (exParsed.error) throw new Error(exParsed.error);
+      groups = [{ pages: exParsed.pages, filename: baseName + '-ekstrak.pdf' }];
+    } else if (org.outputMode === 'split') {
+      var rawGroups = [];
+      if (org.splitSubMode === 'single') {
+        rawGroups = orgBuildChunkGroups(org.items.length, 1);
+      } else if (org.splitSubMode === 'chunk') {
+        rawGroups = orgBuildChunkGroups(org.items.length, org.splitChunkSize || 1);
+      } else {
+        var spParsed = orgParseSplitGroups(org.splitRanges, org.items.length);
+        if (spParsed.error) throw new Error(spParsed.error);
+        rawGroups = spParsed.groups;
+      }
+      if (!rawGroups.length) throw new Error('Tidak ada kelompok halaman untuk dipisah.');
+      groups = rawGroups.map(function (g, idx) {
+        var label = g.length === 1 ? ('hal-' + g[0]) : ('hal-' + g[0] + '-' + g[g.length - 1]);
+        return { pages: g, filename: baseName + '-bagian-' + (idx + 1) + '-' + label + '.pdf' };
+      });
+    } else {
+      var allPositions = org.items.map(function (_, i) { return i + 1; });
+      groups = [{ pages: allPositions, filename: baseName + '.pdf' }];
+    }
+
+    // Muat setiap PDF sumber ke pdf-lib sekali saja agar hemat memori
+    updateProgress(18, 'Memuat dokumen sumber ke mesin editor PDF...');
+    var neededSourceIds = Object.create(null);
+    groups.forEach(function (g) {
+      g.pages.forEach(function (pos) {
+        var it = org.items[pos - 1];
+        if (it && !it.isBlank && it.sourceId) neededSourceIds[it.sourceId] = true;
+      });
+    });
+
+    var loadedDocs = Object.create(null);
+    for (var s = 0; s < org.sources.length; s += 1) {
+      var src = org.sources[s];
+      if (!neededSourceIds[src.id]) continue;
+      try {
+        loadedDocs[src.id] = await window.PDFLib.PDFDocument.load(src.bytes.slice(), { ignoreEncryption: false });
+      } catch (loadErr) {
+        var errTxt = String(loadErr && loadErr.message || '');
+        if (/encrypt|password/i.test(errTxt)) {
+          throw new Error('File "' + src.name + '" dikunci kata sandi atau izin PDF. Buka kuncinya terlebih dahulu sebelum menyimpan.');
+        }
+        throw new Error('File "' + src.name + '" gagal diproses karena struktur PDF rusak atau tidak didukung.');
+      }
+    }
+
+    var builtFiles = [];
+    for (var gi = 0; gi < groups.length; gi += 1) {
+      updateProgress(25 + (gi / groups.length) * 65, 'Menyusun file PDF ' + (gi + 1) + '/' + groups.length + '...');
+      var grp = groups[gi];
+      var pageItems = grp.pages.map(function (pos) { return org.items[pos - 1]; });
+      var pdfBytes = await orgBuildPdfBytesFromItems(pageItems, loadedDocs);
+      builtFiles.push({
+        filename: grp.filename,
+        bytes: pdfBytes,
+        pageCount: pageItems.length
+      });
+    }
+
+    if (org.outputMode === 'split' && org.zipOutput && builtFiles.length > 1) {
+      updateProgress(92, 'Membungkus ' + builtFiles.length + ' file PDF ke dalam ZIP...');
+      var zip = new window.JSZip();
+      builtFiles.forEach(function (bf) {
+        zip.file(bf.filename, bf.bytes);
+      });
+      var zipBlob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 5 } });
+      return [{
+        blob: zipBlob,
+        filename: baseName + '-pisah.zip',
+        sourceName: org.sources.length + ' PDF · ' + builtFiles.length + ' bagian',
+        note: 'Berisi ' + builtFiles.length + ' file PDF hasil pemisahan.'
+      }];
+    }
+
+    return builtFiles.map(function (bf) {
+      return {
+        blob: new Blob([bf.bytes], { type: 'application/pdf' }),
+        filename: bf.filename,
+        sourceName: org.sources.map(function (sc) { return sc.name; }).join(', '),
+        note: bf.pageCount + ' halaman'
+      };
+    });
   }
 
 })();
