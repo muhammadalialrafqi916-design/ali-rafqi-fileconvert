@@ -2171,3 +2171,203 @@ body.dark-theme { --ink: #f1eff8; --ink-soft: #d3cedf; --muted: #aaa5bb; --paper
     font-size: .78rem;
   }
 }
+
+/* ==========================================================================
+   Account Popup (AKUN ANDA) — Compact Fixed Modal with Scrollable Info Area
+   ========================================================================== */
+.settings-modal[open] {
+  display: flex;
+  flex-direction: column;
+  max-height: min(496px, calc(100dvh - 28px));
+  overflow: hidden;
+}
+.settings-modal .modal-head,
+.settings-modal .settings-profile,
+.settings-modal .settings-note,
+.settings-modal .settings-actions {
+  flex-shrink: 0;
+}
+.settings-modal .modal-head {
+  padding-bottom: .8rem;
+}
+.settings-modal .settings-profile {
+  padding: .85rem 0 .75rem;
+}
+.settings-modal .settings-note {
+  padding: .68rem .85rem;
+  align-items: center;
+}
+.dark-theme .settings-note {
+  color: #c7c0d9;
+}
+.dark-theme .settings-note > span {
+  color: #b4a6ff;
+}
+.settings-modal .settings-actions {
+  padding-top: .85rem;
+  margin-top: .8rem;
+  border-top: 1px solid var(--line);
+}
+.settings-info-scroll {
+  margin-top: .75rem;
+  padding: .88rem .85rem .92rem 1rem;
+  flex: 1 1 auto;
+  min-height: 150px;
+  overflow-y: scroll;
+  overflow-x: hidden;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--paper);
+}
+.settings-info-scroll:focus-visible {
+  outline: 2px solid var(--purple);
+  outline-offset: 2px;
+}
+@supports not selector(::-webkit-scrollbar) {
+  .settings-info-scroll {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(101, 83, 232, .55) rgba(23, 21, 41, .07);
+  }
+  .dark-theme .settings-info-scroll {
+    scrollbar-color: rgba(180, 166, 255, .6) rgba(255, 255, 255, .07);
+  }
+}
+.settings-info-scroll::-webkit-scrollbar {
+  width: 8px;
+}
+.settings-info-scroll::-webkit-scrollbar-track {
+  margin: 6px 0;
+  border-radius: 999px;
+  background: rgba(23, 21, 41, .07);
+}
+.settings-info-scroll::-webkit-scrollbar-thumb {
+  border: 1px solid transparent;
+  background-clip: content-box;
+  border-radius: 999px;
+  background-color: rgba(101, 83, 232, .55);
+}
+.settings-info-scroll::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(101, 83, 232, .8);
+}
+.settings-info-section + .settings-info-section {
+  margin-top: .9rem;
+  padding-top: .9rem;
+  border-top: 1px solid var(--line);
+}
+.settings-info-title {
+  margin: 0 0 .4rem;
+  color: var(--ink);
+  font-size: .78rem;
+  font-weight: 800;
+  letter-spacing: -.01em;
+  line-height: 1.3;
+}
+.settings-info-text {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: .72rem;
+  line-height: 1.6;
+}
+.settings-info-text strong {
+  color: var(--ink);
+  font-weight: 700;
+}
+.settings-info-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .45rem;
+  margin: .52rem 0 0;
+  color: var(--muted);
+  font-size: .7rem;
+}
+.settings-info-links a {
+  color: var(--purple);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  text-decoration-color: rgba(101, 83, 232, .4);
+  transition: color .15s ease, text-decoration-color .15s ease;
+}
+.settings-info-links a:hover {
+  color: var(--purple-dark);
+  text-decoration-color: currentColor;
+}
+.settings-feature-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: .75rem;
+}
+.settings-feature-list li {
+  padding-bottom: .75rem;
+  border-bottom: 1px solid var(--line);
+}
+.settings-feature-list li:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+.settings-feature-name {
+  display: block;
+  margin-bottom: .22rem;
+  color: var(--ink);
+  font-size: .73rem;
+  font-weight: 700;
+  line-height: 1.35;
+}
+.settings-feature-meta {
+  color: var(--purple);
+  font-size: .68rem;
+  font-weight: 600;
+}
+.settings-feature-list p {
+  margin: 0;
+  color: var(--muted);
+  font-size: .7rem;
+  line-height: 1.58;
+}
+.dark-theme .settings-info-scroll {
+  background: #19162b;
+  border-color: #36314d;
+}
+.dark-theme .settings-info-scroll::-webkit-scrollbar-track {
+  background: rgba(255, 255, 255, .07);
+}
+.dark-theme .settings-info-scroll::-webkit-scrollbar-thumb {
+  background-color: rgba(180, 166, 255, .58);
+}
+.dark-theme .settings-info-scroll::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(180, 166, 255, .82);
+}
+.dark-theme .settings-info-links a {
+  color: #b4a6ff;
+  text-decoration-color: rgba(180, 166, 255, .42);
+}
+.dark-theme .settings-info-links a:hover {
+  color: #d6cdff;
+}
+.dark-theme .settings-feature-meta {
+  color: #b4a6ff;
+}
+.dark-theme .settings-feature-list p {
+  color: #b5afc7;
+}
+.dark-theme .settings-info-text {
+  color: #d0cbe0;
+}
+@media (max-width: 760px) {
+  .settings-modal[open] {
+    max-height: min(524px, calc(100dvh - 24px));
+  }
+  .settings-modal .settings-actions {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: .6rem;
+  }
+  .settings-info-scroll {
+    padding: .82rem .75rem .88rem .88rem;
+  }
+}
