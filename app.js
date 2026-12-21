@@ -3400,7 +3400,7 @@
       } else if (toolName === 'remove-bg') {
         var rbgGroup = document.createElement('div');
         rbgGroup.className = 'option-group';
-        rbgGroup.style.cssText = 'display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; width: 100%;';
+        rbgGroup.style.cssText = 'display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; width: 100%;';
 
         var lblEngine = document.createElement('label');
         lblEngine.className = 'field compact';
@@ -3408,12 +3408,13 @@
         var selEngine = document.createElement('select');
         selEngine.id = 'removebg-engine-select';
         selEngine.innerHTML =
-          '<option value="removebg-api">AI Cloud (Poof.bg · Foto &amp; Objek)</option>' +
-          '<option value="local-chroma">Lokal Browser (Gratis · SS/Polos)</option>';
+          '<option value="local-ai">Lokal Browser AI (MODNet · Gratis ±25 MB)</option>' +
+          '<option value="removebg-api">AI Cloud (Poof.bg · Foto &amp; Objek)</option>';
         lblEngine.appendChild(selEngine);
 
         var lblSubject = document.createElement('label');
         lblSubject.className = 'field compact';
+        lblSubject.id = 'removebg-subject-wrap';
         lblSubject.innerHTML = '<span>Jenis Subjek</span>';
         var selSubject = document.createElement('select');
         selSubject.id = 'removebg-subject-select';
@@ -3448,61 +3449,140 @@
         inpColor.style.height = '39px';
         lblCustomColor.appendChild(inpColor);
 
-        var lblTolerance = document.createElement('label');
-        lblTolerance.className = 'field compact';
-        lblTolerance.id = 'removebg-tolerance-wrap';
-        lblTolerance.hidden = true;
-        lblTolerance.innerHTML = '<span>Toleransi Warna Latar: <strong id="removebg-tol-out">34%</strong></span>';
-        var inpTol = document.createElement('input');
-        inpTol.type = 'range';
-        inpTol.id = 'removebg-tolerance';
-        inpTol.min = '8';
-        inpTol.max = '65';
-        inpTol.value = '34';
-        inpTol.addEventListener('input', function () {
-          var out = document.getElementById('removebg-tol-out');
+        var lblEdgeRefine = document.createElement('label');
+        lblEdgeRefine.className = 'field compact';
+        lblEdgeRefine.id = 'removebg-edge-wrap';
+        lblEdgeRefine.innerHTML = '<span>Ketajaman Tepi: <strong id="removebg-edge-out">50%</strong></span>';
+        var inpEdge = document.createElement('input');
+        inpEdge.type = 'range';
+        inpEdge.id = 'removebg-edge-refinement';
+        inpEdge.min = '0';
+        inpEdge.max = '100';
+        inpEdge.value = '50';
+        inpEdge.addEventListener('input', function () {
+          var out = document.getElementById('removebg-edge-out');
           if (out) out.textContent = this.value + '%';
         });
-        lblTolerance.appendChild(inpTol);
+        lblEdgeRefine.appendChild(inpEdge);
+
+        var rbgMetaBar = document.createElement('div');
+        rbgMetaBar.className = 'rbg-meta-bar';
+        rbgMetaBar.id = 'removebg-ai-meta';
+        var rbgMetaText = document.createElement('span');
+        rbgMetaText.className = 'rbg-meta-text';
+        rbgMetaText.id = 'removebg-ai-meta-text';
+        rbgMetaText.textContent = 'Memeriksa akselerasi perangkat (WebGPU / WASM)...';
+        var rbgClearBtn = document.createElement('button');
+        rbgClearBtn.type = 'button';
+        rbgClearBtn.className = 'rbg-cache-btn';
+        rbgClearBtn.id = 'removebg-clear-cache';
+        rbgClearBtn.textContent = 'Hapus cache model';
+        rbgClearBtn.hidden = true;
+        rbgMetaBar.append(rbgMetaText, rbgClearBtn);
 
         var rbgNote = document.createElement('div');
         rbgNote.className = 'option-group note-options';
         rbgNote.style.gridColumn = '1 / -1';
-        rbgNote.innerHTML = '<span>ℹ</span><p id="removebg-status-note"><strong>AI Cloud</strong> menghasilkan PNG transparan otomatis untuk foto orang &amp; objek kompleks. Pakai <strong>Lokal Browser (Gratis)</strong> untuk screenshot atau jika ingin mengganti warna latar.</p>';
+        rbgNote.innerHTML = '<span>ℹ</span><p id="removebg-status-note"><strong>Lokal Browser AI (MODNet)</strong> memproses foto langsung di perangkat Anda dengan perapihan tepi otomatis (Guided Filter &amp; Defringing). Model ringan (±25 MB) hanya diunduh sekali lalu tersimpan di cache browser.</p>';
+
+        var cachedModelsMap = {};
+        var lastCapsInfo = null;
+        var updateAiMetaText = function () {
+          var txtEl = document.getElementById('removebg-ai-meta-text');
+          var clearEl = document.getElementById('removebg-clear-cache');
+          if (!txtEl) return;
+          if (!lastCapsInfo) {
+            txtEl.textContent = 'Siap dijalankan lokal di browser (unduhan pertama MODNet ±25 MB perlu internet).';
+            return;
+          }
+          var accel = lastCapsInfo.webgpu
+            ? ('WebGPU' + (lastCapsInfo.shaderF16 ? ' FP16' : ' FP32'))
+            : 'CPU / WASM';
+          var isCached = Boolean(cachedModelsMap && cachedModelsMap.modnet);
+          txtEl.innerHTML = 'Mode: <strong>' + accel + '</strong> · Model MODNet: <strong>' + (isCached ? 'Tersimpan offline' : 'Unduh saat dipakai (±25 MB)') + '</strong>';
+          if (clearEl) clearEl.hidden = !isCached;
+        };
+
+        var refreshRbgMeta = function () {
+          getRemoveBgWorkerCapabilities()
+            .then(function (info) {
+              lastCapsInfo = info && info.caps ? info.caps : null;
+              cachedModelsMap = (info && info.cachedModels) ? info.cachedModels : {};
+              updateAiMetaText();
+            })
+            .catch(function () {
+              var txtEl = document.getElementById('removebg-ai-meta-text');
+              if (txtEl) {
+                txtEl.textContent = 'Worker AI lokal belum siap di browser ini. Coba gunakan browser modern atau AI Cloud.';
+              }
+            });
+        };
+        rbgMetaBar._refreshMeta = refreshRbgMeta;
 
         var syncRbgOptionState = function () {
-          var isLocal = selEngine.value === 'local-chroma';
-          lblSubject.hidden = isLocal;
-          lblBgMode.hidden = !isLocal;
-          lblTolerance.hidden = !isLocal;
-          lblCustomColor.hidden = !isLocal || selBgMode.value !== 'custom';
+          var isAiLocal = selEngine.value === 'local-ai';
+          lblEdgeRefine.hidden = !isAiLocal;
+          rbgMetaBar.hidden = !isAiLocal;
+          lblSubject.hidden = isAiLocal;
+          lblBgMode.hidden = !isAiLocal;
+          lblCustomColor.hidden = !isAiLocal || selBgMode.value !== 'custom';
+          var noteEl = document.getElementById('removebg-status-note');
+          if (noteEl) {
+            if (isAiLocal) {
+              noteEl.innerHTML = '<strong>Lokal Browser AI (MODNet)</strong> memproses foto langsung di perangkat Anda tanpa batas kuota, lengkap dengan perapihan tepi otomatis. Paling optimal untuk foto orang/potret dan subjek jelas.';
+              updateAiMetaText();
+            } else {
+              noteEl.innerHTML = '<strong>AI Cloud</strong> menghapus latar foto orang, produk, &amp; objek menjadi PNG transparan lewat server. Gunakan <strong>Lokal Browser AI</strong> jika kuota habis atau ingin ganti warna latar.';
+            }
+          }
         };
+
         selEngine.addEventListener('change', syncRbgOptionState);
         selBgMode.addEventListener('change', syncRbgOptionState);
+        rbgClearBtn.addEventListener('click', function () {
+          rbgClearBtn.disabled = true;
+          clearRemoveBgModelCache()
+            .then(function () {
+              cachedModelsMap = {};
+              updateAiMetaText();
+              showToast('Cache model MODNet berhasil dibersihkan.', 'success');
+            })
+            .catch(function (err) {
+              showToast('Gagal menghapus cache model: ' + (err && err.message ? err.message : 'Coba lagi.'), 'error');
+            })
+            .finally(function () {
+              rbgClearBtn.disabled = false;
+            });
+        });
+
+        rbgGroup.append(
+          lblEngine,
+          lblSubject,
+          lblBgMode,
+          lblCustomColor,
+          lblEdgeRefine,
+          rbgMetaBar,
+          rbgNote
+        );
+        el['conversion-options'].appendChild(rbgGroup);
         syncRbgOptionState();
 
-        rbgGroup.append(lblEngine, lblSubject, lblBgMode, lblCustomColor, lblTolerance, rbgNote);
-        el['conversion-options'].appendChild(rbgGroup);
+        refreshRbgMeta();
 
         fetch('/api/remove-bg', { cache: 'no-store' })
           .then(function (r) { return r.json(); })
           .then(function (data) {
-            var noteEl = document.getElementById('removebg-status-note');
-            if (!noteEl) return;
-            if (data && data.configured) {
-              noteEl.innerHTML = '<strong>AI Cloud</strong> menghapus latar foto orang, produk, &amp; objek menjadi PNG transparan. Pilih <strong>Lokal Browser (Gratis)</strong> untuk screenshot atau latar warna solid.';
-            } else {
-              selEngine.value = 'local-chroma';
-              syncRbgOptionState();
-              noteEl.innerHTML = '<strong>Lokal Browser (Gratis)</strong> langsung menghapus latar screenshot atau gambar berlatar polos di perangkat Anda. Atur <strong>Toleransi Warna Latar</strong> bila perlu.';
+            if (!document.getElementById('removebg-engine-select')) return;
+            if (!(data && data.configured)) {
+              var cloudOpt = selEngine.querySelector('option[value="removebg-api"]');
+              if (cloudOpt) cloudOpt.textContent = 'AI Cloud (Belum aktif)';
+              if (selEngine.value === 'removebg-api') {
+                selEngine.value = 'local-ai';
+                syncRbgOptionState();
+              }
             }
           })
-          .catch(function () {
-            var noteEl = document.getElementById('removebg-status-note');
-            if (noteEl) {
-              noteEl.innerHTML = '<strong>Lokal Browser (Gratis)</strong> cocok untuk screenshot &amp; warna latar polos, sedangkan <strong>AI Cloud</strong> untuk foto orang atau objek kompleks.';
-            }
-          });
+          .catch(function () {});
 
       } else if (toolName === 'pdf-images') {
         var groupPdf = document.createElement('div');
@@ -5038,21 +5118,42 @@
         var rbgSubjEl = document.getElementById('removebg-subject-select');
         var rbgBgModeEl = document.getElementById('removebg-bg-mode');
         var rbgBgColorEl = document.getElementById('removebg-bg-color');
-        var rbgTolEl = document.getElementById('removebg-tolerance');
+        var rbgEdgeEl = document.getElementById('removebg-edge-refinement');
 
-        var rbgEngine = rbgEngineEl ? rbgEngineEl.value : 'removebg-api';
+        var rbgEngine = rbgEngineEl ? rbgEngineEl.value : 'local-ai';
         var rbgSubject = rbgSubjEl ? rbgSubjEl.value : 'auto';
         var rbgBgMode = rbgBgModeEl ? rbgBgModeEl.value : 'transparent';
-        var rbgBgColor = (rbgEngine === 'local-chroma')
+        var rbgBgColor = (rbgEngine === 'local-ai')
           ? (rbgBgMode === 'white' ? '#ffffff' : (rbgBgMode === 'custom' && rbgBgColorEl ? rbgBgColorEl.value : 'transparent'))
           : 'transparent';
-        var rbgTolerance = rbgTolEl ? parseInt(rbgTolEl.value, 10) : 34;
+        var rbgEdgeRefinement = rbgEdgeEl ? parseInt(rbgEdgeEl.value, 10) : 50;
 
         for (var rb = 0; rb < state.files.length; rb++) {
-          updateProgress(8 + (rb / state.files.length) * 85, 'Menghapus background ' + (rb + 1) + '/' + state.files.length);
+          var rbBase = 5 + (rb / state.files.length) * 90;
+          var rbSpan = 90 / state.files.length;
+          updateProgress(rbBase, 'Menghapus background ' + (rb + 1) + '/' + state.files.length);
           try {
-            if (rbgEngine === 'local-chroma') {
-              outputs.push(await removeBackgroundLocally(state.files[rb], rbgTolerance, rbgBgColor));
+            if (rbgEngine === 'local-ai') {
+              outputs.push(await removeBackgroundWithLocalAi(
+                state.files[rb],
+                {
+                  modelKey: 'modnet',
+                  edgeRefinement: Number.isFinite(rbgEdgeRefinement) ? rbgEdgeRefinement : 50,
+                  bgColor: rbgBgColor,
+                  outputFormat: 'png',
+                  maxOutputDim: 2600
+                },
+                (function (base, span, idx, total) {
+                  return function (pct, detail) {
+                    var prefix = total > 1 ? ('[' + (idx + 1) + '/' + total + '] ') : '';
+                    updateProgress(base + (pct / 100) * span, prefix + detail);
+                  };
+                })(rbBase, rbSpan, rb, state.files.length)
+              ));
+              var metaRefreshEl = document.getElementById('removebg-ai-meta');
+              if (metaRefreshEl && typeof metaRefreshEl._refreshMeta === 'function') {
+                metaRefreshEl._refreshMeta();
+              }
             } else {
               outputs.push(await removeBackgroundViaServerApi(state.files[rb], rbgSubject, 'transparent'));
             }
@@ -5339,153 +5440,128 @@
     };
   }
 
-  async function removeBackgroundLocally(file, tolerancePct, bgColor) {
-    var dataUrl = await readFileAsDataUrl(file);
-    var img = await loadImageFromUrl(dataUrl);
-    if (img.width * img.height > MAX_IMAGE_PIXELS) {
-      throw new Error('Resolusi gambar terlalu besar. Maks 40MP.');
+  var rbgWorkerInstance = null;
+  var rbgWorkerPending = {};
+  var rbgWorkerSeq = 1;
+
+  function resetRemoveBgWorker(errMsg) {
+    if (rbgWorkerInstance) {
+      try { rbgWorkerInstance.terminate(); } catch (e) {}
+      rbgWorkerInstance = null;
     }
-
-    // Batasi dimensi kerja max 2200px agar proses flood-fill tetap instan dan responsif di browser
-    var maxDim = 2200;
-    var ratio = Math.min(1, maxDim / Math.max(img.width, img.height));
-    var w = Math.max(1, Math.round(img.width * ratio));
-    var h = Math.max(1, Math.round(img.height * ratio));
-
-    var canvas = document.createElement('canvas');
-    canvas.width = w;
-    canvas.height = h;
-    var ctx = canvas.getContext('2d', { willReadFrequently: true });
-    ctx.drawImage(img, 0, 0, w, h);
-
-    var imageData = ctx.getImageData(0, 0, w, h);
-    var data = imageData.data;
-    var totalPixels = w * h;
-
-    // Ambil sampel warna dari keempat sudut gambar sebagai acuan warna latar belakang
-    var cornerCoords = [
-      [0, 0],
-      [w - 1, 0],
-      [0, h - 1],
-      [w - 1, h - 1],
-      [Math.floor(w / 2), 0],
-      [Math.floor(w / 2), h - 1]
-    ];
-    var samples = [];
-    cornerCoords.forEach(function (pt) {
-      var idx = (pt[1] * w + pt[0]) * 4;
-      if (data[idx + 3] > 20) {
-        samples.push([data[idx], data[idx + 1], data[idx + 2]]);
-      }
-    });
-    if (!samples.length) samples.push([255, 255, 255]);
-
-    var threshold = Math.max(14, Math.min(135, Math.round((Number(tolerancePct || 34) / 100) * 210)));
-    var softThreshold = threshold + 16;
-
-    function colorDistToBg(pixelIndex4) {
-      if (data[pixelIndex4 + 3] <= 10) return 0;
-      var r = data[pixelIndex4];
-      var g = data[pixelIndex4 + 1];
-      var b = data[pixelIndex4 + 2];
-      var best = 9999;
-      for (var s = 0; s < samples.length; s++) {
-        var dr = r - samples[s][0];
-        var dg = g - samples[s][1];
-        var db = b - samples[s][2];
-        var d = Math.sqrt(dr * dr + dg * dg + db * db);
-        if (d < best) best = d;
-      }
-      return best;
-    }
-
-    // BFS edge-connected flood fill dari tepi gambar agar bagian dalam objek tidak ikut terhapus
-    var visited = new Uint8Array(totalPixels);
-    var queue = new Int32Array(totalPixels);
-    var qHead = 0;
-    var qTail = 0;
-
-    function enqueueIfBg(x, y) {
-      if (x < 0 || y < 0 || x >= w || y >= h) return;
-      var p = y * w + x;
-      if (visited[p]) return;
-      visited[p] = 1;
-      if (colorDistToBg(p * 4) <= threshold) {
-        queue[qTail++] = p;
+    var keys = Object.keys(rbgWorkerPending);
+    for (var i = 0; i < keys.length; i++) {
+      var entry = rbgWorkerPending[keys[i]];
+      delete rbgWorkerPending[keys[i]];
+      if (entry && entry.reject) {
+        entry.reject(new Error(errMsg || 'Worker AI lokal terhenti. Silakan coba lagi.'));
       }
     }
+  }
 
-    for (var xEdge = 0; xEdge < w; xEdge++) {
-      enqueueIfBg(xEdge, 0);
-      enqueueIfBg(xEdge, h - 1);
+  function ensureRemoveBgWorker() {
+    if (rbgWorkerInstance) return rbgWorkerInstance;
+    if (typeof Worker === 'undefined') {
+      throw new Error('Browser ini tidak mendukung Web Worker untuk AI lokal.');
     }
-    for (var yEdge = 0; yEdge < h; yEdge++) {
-      enqueueIfBg(0, yEdge);
-      enqueueIfBg(w - 1, yEdge);
+    var worker;
+    try {
+      worker = new Worker('./remove-bg-worker.js', { type: 'module' });
+    } catch (e) {
+      throw new Error('Browser belum mendukung module Web Worker. Gunakan AI Cloud atau mode Cepat Lokal.');
     }
-
-    while (qHead < qTail) {
-      var p = queue[qHead++];
-      var p4 = p * 4;
-      data[p4 + 3] = 0;
-
-      var px = p % w;
-      var py = (p - px) / w;
-      if (px > 0) enqueueIfBg(px - 1, py);
-      if (px + 1 < w) enqueueIfBg(px + 1, py);
-      if (py > 0) enqueueIfBg(px, py - 1);
-      if (py + 1 < h) enqueueIfBg(px, py + 1);
-    }
-
-    // Haluskan piksel tepi yang berbatasan dengan area transparan (anti-jagged feathering)
-    for (var py2 = 1; py2 < h - 1; py2++) {
-      for (var px2 = 1; px2 < w - 1; px2++) {
-        var idx2 = py2 * w + px2;
-        var idx4 = idx2 * 4;
-        if (data[idx4 + 3] === 0) continue;
-        var touchesTransparent =
-          data[(idx2 - 1) * 4 + 3] === 0 ||
-          data[(idx2 + 1) * 4 + 3] === 0 ||
-          data[(idx2 - w) * 4 + 3] === 0 ||
-          data[(idx2 + w) * 4 + 3] === 0;
-        if (touchesTransparent) {
-          var dist = colorDistToBg(idx4);
-          if (dist < softThreshold) {
-            var factor = Math.max(0.25, Math.min(1, (dist - threshold * 0.65) / 28));
-            data[idx4 + 3] = Math.round(data[idx4 + 3] * factor);
-          }
+    worker.onmessage = function (event) {
+      var msg = event.data || {};
+      var reqId = msg.requestId;
+      var entry = reqId ? rbgWorkerPending[reqId] : null;
+      if (!entry) return;
+      if (msg.type === 'progress') {
+        if (entry.onProgress) {
+          entry.onProgress(Number(msg.percent || 0), String(msg.detail || 'Memproses gambar...'));
         }
+        return;
       }
-    }
+      delete rbgWorkerPending[reqId];
+      if (msg.type === 'error') {
+        entry.reject(new Error(msg.message || 'Gagal memproses gambar dengan AI lokal.'));
+      } else {
+        entry.resolve(msg);
+      }
+    };
+    worker.onerror = function (event) {
+      var reason = (event && event.message) ? event.message : 'Gagal memuat worker AI lokal.';
+      resetRemoveBgWorker(reason);
+    };
+    worker.onmessageerror = function () {
+      resetRemoveBgWorker('Respons worker AI lokal tidak terbaca.');
+    };
+    rbgWorkerInstance = worker;
+    return worker;
+  }
 
-    ctx.putImageData(imageData, 0, 0);
-
-    var useSolidBg = Boolean(bgColor && bgColor !== 'transparent');
-    var finalCanvas = canvas;
-    if (useSolidBg) {
-      finalCanvas = document.createElement('canvas');
-      finalCanvas.width = w;
-      finalCanvas.height = h;
-      var fCtx = finalCanvas.getContext('2d');
-      fCtx.fillStyle = bgColor;
-      fCtx.fillRect(0, 0, w, h);
-      fCtx.drawImage(canvas, 0, 0);
-    }
-
-    var blob = await new Promise(function (resolve, reject) {
-      finalCanvas.toBlob(function (b) {
-        if (b) resolve(b);
-        else reject(new Error('Gagal merender hasil PNG.'));
-      }, 'image/png');
+  function callRemoveBgWorker(payload, transferList, onProgress) {
+    var worker = ensureRemoveBgWorker();
+    var requestId = 'rbg_' + (rbgWorkerSeq++);
+    var body = Object.assign({}, payload, { requestId: requestId });
+    return new Promise(function (resolve, reject) {
+      rbgWorkerPending[requestId] = { resolve: resolve, reject: reject, onProgress: onProgress || null };
+      try {
+        worker.postMessage(body, transferList || []);
+      } catch (e) {
+        delete rbgWorkerPending[requestId];
+        reject(e);
+      }
     });
+  }
 
+  function getRemoveBgWorkerCapabilities() {
+    return callRemoveBgWorker({ type: 'capabilities' });
+  }
+
+  function clearRemoveBgModelCache() {
+    return callRemoveBgWorker({ type: 'clear-cache' });
+  }
+
+  async function removeBackgroundWithLocalAi(file, opts, onProgress) {
+    opts = opts || {};
+    var mimeType = (file.type && /^image\/(jpeg|jpg|png|webp)$/i.test(file.type))
+      ? (file.type.toLowerCase() === 'image/jpg' ? 'image/jpeg' : file.type.toLowerCase())
+      : inferMimeTypeFromFilenameEs5(file.name, 'image/png');
+    var buffer = await readFileAsArrayBuffer(file);
+    var res = await callRemoveBgWorker(
+      {
+        type: 'remove-bg',
+        modelKey: opts.modelKey || 'modnet',
+        mimeType: mimeType,
+        buffer: buffer,
+        options: {
+          edgeRefinement: opts.edgeRefinement != null ? opts.edgeRefinement : 50,
+          guidedFilterEnabled: true,
+          removeSpeckles: true,
+          defringe: true,
+          bgColor: opts.bgColor || 'transparent',
+          outputFormat: opts.outputFormat || 'png',
+          maxOutputDim: opts.maxOutputDim || 2600
+        }
+      },
+      [buffer],
+      onProgress
+    );
+
+    var outMime = res.mimeType || 'image/png';
+    var outExt = outMime === 'image/webp' ? 'webp' : 'png';
+    var outBlob = new Blob([res.buffer], { type: outMime });
     var baseName = String(file.name || 'gambar').replace(/\.[^.]+$/, '');
+    var useSolidBg = Boolean(opts.bgColor && opts.bgColor !== 'transparent');
+    var engineTag = (res.device ? String(res.device).toUpperCase() : 'LOKAL') +
+      (res.dtype ? (' ' + String(res.dtype).toUpperCase()) : '');
+
     return {
-      blob: blob,
-      filename: baseName + '_nobg.png',
+      blob: outBlob,
+      filename: baseName + '_nobg.' + outExt,
       sourceName: file.name,
       isTransparentCutout: !useSolidBg,
-      note: 'Lokal Browser' + (useSolidBg ? (' · Latar ' + bgColor) : ' · Transparan PNG')
+      note: 'AI Lokal (MODNet · ' + engineTag + ')' + (useSolidBg ? (' · Latar ' + opts.bgColor) : ' · Transparan PNG')
     };
   }
 
