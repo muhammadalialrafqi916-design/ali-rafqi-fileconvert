@@ -101,44 +101,6 @@
           "AI Sumarice untuk meringkas dokumen PDF dan gambar",
           "Impor dan simpan file Google Drive serta bagikan via kode QR"
         ]
-      },
-      {
-        "@type": "FAQPage",
-        "@id": "https://alidev-fileconvert.vercel.app/#faq",
-        "mainEntity": [
-          {
-            "@type": "Question",
-            "name": "Apa itu AliDev File Studio?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "AliDev File Studio adalah aplikasi web gratis untuk mengedit, mengonversi, mengompres, dan mengelola file gambar, PDF, dokumen Word, audio, video, serta arsip ZIP langsung dari browser."
-            }
-          },
-          {
-            "@type": "Question",
-            "name": "Apakah AliDev File Studio gratis dan aman digunakan?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "Ya, semua alat dasar seperti konversi gambar, kompres PDF, gabung PDF, tanda tangan PDF, edit ZIP, dan ekstrak MP3 gratis tanpa iklan serta diproses langsung di browser perangkat Anda."
-            }
-          },
-          {
-            "@type": "Question",
-            "name": "Apa kegunaan fitur Hapus Latar Belakang dan AI Sumarice?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "Hapus Latar Belakang membantu memisahkan objek foto atau screenshot menjadi gambar PNG transparan dalam sekali klik, sedangkan AI Sumarice meringkas isi PDF atau foto catatan menjadi poin penting dan tanya jawab materi."
-            }
-          },
-          {
-            "@type": "Question",
-            "name": "Apakah AliDev File Studio bisa terhubung dengan Google Drive?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "Bisa. Anda dapat mengimpor file langsung lewat Google Picker resmi dan menyimpan hasil konversi kembali ke Google Drive pribadi dengan perlindungan privasi penuh."
-            }
-          }
-        ]
       }
     ]
   }
@@ -313,7 +275,7 @@
       </aside>
 
       <div class="studio-content">
-  
+        <!-- TAMPILAN UTAMA: PENYAMBUT, ALAT, KOTAK FILE KONVERSI, HASIL, KONTAK & SOSMED -->
         <div id="converter-workspace-view">
           <section class="welcome-section">
             <div class="welcome-row"><div><h1>Halo, <span id="welcome-name">teman</span>.</h1><p>Pilih alat, masukkan file, lalu biarkan browser mengerjakan sisanya.</p></div><div class="local-badge"><span>⌁</span> cepat, aman, dan praktis</div></div>
@@ -472,6 +434,8 @@
             </div>
           </section>
         </div>
+
+        <!-- AI SUMARICE -->
         <div id="ai-summarize-view" hidden>
           <section class="workbench" id="ai-summarize-section" aria-labelledby="ai-workbench-title">
             <div class="workbench-head">
@@ -589,6 +553,38 @@
     <div class="modal-head"><div><h2 id="settings-heading">AKUN ANDA</h2></div><button class="modal-close" type="button" data-close-dialog="settings-dialog" aria-label="Tutup">×</button></div>
     <div class="settings-profile"><span class="large-avatar" id="settings-avatar">A</span><div><strong id="settings-name">Profil</strong><span id="settings-username">@email</span></div></div>
     <div class="settings-note"><span>!</span><p>Akun dan riwayat Anda tersinkronisasi langsung dengan database cloud</p></div>
+    <div class="settings-info-scroll" tabindex="0" aria-label="Ringkasan privasi dan panduan fitur utama">
+      <section class="settings-info-section">
+        <h3 class="settings-info-title">Privasi &amp; Keamanan Data</h3>
+        <p class="settings-info-text">Sebagian besar alat AliDev File Studio memproses file langsung di perangkat Anda sehingga file tidak diunggah ke server kami. Akun dan riwayat aktivitas disimpan aman di database cloud agar sinkron antar perangkat, dan dapat dihapus kapan saja melalui tombol <strong>Bersihkan Riwayat Cloud</strong>.</p>
+        <p class="settings-info-links">
+          <a href="privacy.html" target="_blank" rel="noopener noreferrer">Privacy Policy lengkap</a>
+          <span aria-hidden="true">·</span>
+          <a href="terms.html" target="_blank" rel="noopener noreferrer">Terms of Service</a>
+        </p>
+      </section>
+      <section class="settings-info-section">
+        <h3 class="settings-info-title">Mengenal Fitur Utama</h3>
+        <ul class="settings-feature-list">
+          <li>
+            <strong class="settings-feature-name">Google Drive <span class="settings-feature-meta">· Impor &amp; Ekspor</span></strong>
+            <p>Ambil file langsung dari Google Drive pribadi tanpa membuka izin publik, lalu simpan kembali hasil konversi ke Drive. Akses dibatasi hanya ke file yang Anda pilih atau simpan, token tidak disimpan di server kami, dan izin dapat dicabut kapan saja lewat akun Google.</p>
+          </li>
+          <li>
+            <strong class="settings-feature-name">Hapus Latar Belakang <span class="settings-feature-meta">· AI Lokal</span></strong>
+            <p>Menghapus latar belakang foto menjadi PNG transparan langsung di browser menggunakan model AI ringan (MODNet ±25 MB). Foto tetap berada di perangkat, model tersimpan di cache agar proses berikutnya cepat, dan opsi AI Cloud tersedia bila diaktifkan untuk objek atau screenshot tanpa orang.</p>
+          </li>
+          <li>
+            <strong class="settings-feature-name">AI Sumarice <span class="settings-feature-meta">· Ringkas Dokumen</span></strong>
+            <p>Meringkas dokumen PDF atau foto catatan menjadi poin penting dan tanya-jawab materi secara cepat. Hanya konten yang Anda kirimkan ke alat ini yang diproses untuk menjawab permintaan Anda, tidak dipakai untuk melatih model AI.</p>
+          </li>
+          <li>
+            <strong class="settings-feature-name">Alat PDF &amp; Utilitas Penting</strong>
+            <p>Termasuk Pisah &amp; Atur Halaman PDF (susun, putar, hapus, pisahkan secara visual), PDF ke Word &amp; Kompres PDF, Scan Teks (OCR), Ekstrak MP3 &amp; Video Studio desktop, serta Link &amp; Kode QR sementara (1 jam, 24 jam, atau 7 hari).</p>
+          </li>
+        </ul>
+      </section>
+    </div>
     <div class="settings-actions"><button class="outline-button" id="logout-button" type="button">Keluar dari Studio</button><button class="text-button danger-button" id="delete-local-data" type="button">Bersihkan Riwayat Cloud</button></div>
   </dialog>
 
