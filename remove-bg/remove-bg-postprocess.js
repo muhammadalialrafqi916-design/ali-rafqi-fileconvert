@@ -1,46 +1,14 @@
-/**
- * High-precision alpha mask post-processing pipeline (100% pure TypedArray math).
- * Zero DOM dependencies — runs inside Web Workers and Node.js unit tests.
- *
- * Pipeline stages:
- *  1. High-quality bilinear mask upscaling to full image resolution
- *  2. Connected-component speckle/noise filtering & small interior hole filling
- *  3. Thin morphological closing (optional) to seal micro pinholes
- *  4. Fast O(N) Guided Filter (guided by original photo luminance)
- *  5. Smoothstep soft-alpha contrast remapping (no jagged binary threshold)
- *  6. Foreground color decontamination / defringing for semi-transparent edges
- *  7. RGBA compositing (transparent or solid background color)
- */
 
-/**
- * Clamp value to [min, max].
- * @param {number} v
- * @param {number} min
- * @param {number} max
- * @returns {number}
- */
 export function clamp(v, min, max) {
   return v < min ? min : v > max ? max : v;
 }
 
-/**
- * Hermite smoothstep interpolation in [edge0, edge1].
- * @param {number} edge0
- * @param {number} edge1
- * @param {number} x
- * @returns {number}
- */
 export function smoothstep(edge0, edge1, x) {
   if (edge1 <= edge0) return x >= edge1 ? 1 : 0;
   const t = clamp((x - edge0) / (edge1 - edge0), 0, 1);
   return t * t * (3 - 2 * t);
 }
 
-/**
- * Parse #RRGGBB hex string into [r, g, b].
- * @param {string} hex
- * @returns {[number, number, number] | null}
- */
 export function parseHexColor(hex) {
   if (typeof hex !== 'string') return null;
   const cleaned = hex.trim().replace(/^#/, '');
@@ -61,15 +29,6 @@ export function parseHexColor(hex) {
   return null;
 }
 
-/**
- * Bilinearly resample a single-channel Float32Array mask from (srcW, srcH) to (dstW, dstH).
- * @param {Float32Array} src
- * @param {number} srcW
- * @param {number} srcH
- * @param {number} dstW
- * @param {number} dstH
- * @returns {Float32Array}
- */
 export function resizeMaskBilinear(src, srcW, srcH, dstW, dstH) {
   if (srcW === dstW && srcH === dstH) {
     return new Float32Array(src);
@@ -106,16 +65,6 @@ export function resizeMaskBilinear(src, srcW, srcH, dstW, dstH) {
   return dst;
 }
 
-/**
- * Separable O(N) mean box filter using sliding window accumulation.
- * @param {Float32Array} src
- * @param {number} width
- * @param {number} height
- * @param {number} radius
- * @param {Float32Array} [temp]
- * @param {Float32Array} [out]
- * @returns {Float32Array}
- */
 export function boxFilter(src, width, height, radius, temp, out) {
   const r = Math.max(1, radius | 0);
   const size = width * height;
@@ -174,18 +123,6 @@ export function boxFilter(src, width, height, radius, temp, out) {
   return dst;
 }
 
-/**
- * Edge-preserving Guided Filter (He et al., 2013) in O(N) time.
- * Uses the original image's normalized luminance as guidance I to refine mask p.
- *
- * @param {Float32Array} guide - normalized luminance [0, 1], length w*h
- * @param {Float32Array} mask - input probability mask [0, 1], length w*h
- * @param {number} width
- * @param {number} height
- * @param {number} radius - filter window radius in pixels (e.g. 4..10)
- * @param {number} eps - regularization (smaller = sharper edge snap, e.g. 0.002..0.02)
- * @returns {Float32Array}
- */
 export function guidedFilter(guide, mask, width, height, radius, eps) {
   const n = width * height;
   const r = Math.max(1, radius | 0);
@@ -222,21 +159,6 @@ export function guidedFilter(guide, mask, width, height, radius, eps) {
   return out;
 }
 
-/**
- * Remove tiny isolated floating foreground islands (speckles) and fill tiny trapped
- * interior transparent holes using fast 4-connected BFS.
- *
- * @param {Float32Array} mask - probability mask [0, 1], mutated or returned new copy
- * @param {number} width
- * @param {number} height
- * @param {object} [opts]
- * @param {number} [opts.fgThreshold=0.45]
- * @param {number} [opts.minIslandRatio=0.0025] - relative to largest foreground component
- * @param {number} [opts.minIslandPixels=24]
- * @param {number} [opts.maxHoleRatio=0.002] - fill interior holes smaller than this ratio of largest fg
- * @param {boolean} [opts.keepAllLargeObjects=true]
- * @returns {Float32Array}
- */
 export function filterConnectedComponents(mask, width, height, opts = {}) {
   const n = width * height;
   const fgThreshold = opts.fgThreshold ?? 0.42;
@@ -386,14 +308,6 @@ export function filterConnectedComponents(mask, width, height, opts = {}) {
   return out;
 }
 
-/**
- * Thin 3x3 morphological closing (dilate then erode) to seal 1px micro-pinholes
- * while preserving overall silhouette shape.
- * @param {Float32Array} mask
- * @param {number} width
- * @param {number} height
- * @returns {Float32Array}
- */
 export function morphClose3x3(mask, width, height) {
   const n = width * height;
   const dilated = new Float32Array(n);
@@ -440,14 +354,6 @@ export function morphClose3x3(mask, width, height) {
   return out;
 }
 
-/**
- * Apply soft smoothstep contrast remapping to clear background haze while preserving
- * natural anti-aliased hair and fabric edges.
- * @param {Float32Array} mask
- * @param {number} low - values below become 0
- * @param {number} high - values above become 1
- * @returns {Float32Array}
- */
 export function applySmoothstepRemap(mask, low, high) {
   const out = new Float32Array(mask.length);
   for (let i = 0; i < mask.length; i++) {
@@ -456,22 +362,6 @@ export function applySmoothstepRemap(mask, low, high) {
   return out;
 }
 
-/**
- * Color decontamination / defringing for semi-transparent edge pixels.
- * Propagates true foreground RGB outward from high-confidence interior pixels
- * (alpha >= 0.92) into semi-transparent boundary pixels (0.02 < alpha < 0.97)
- * so old background colors (e.g. brick orange, grey plaster, green screen)
- * do not leave halos when composited on white or colored backgrounds.
- *
- * @param {Uint8ClampedArray} rgba - source RGBA buffer (length = w*h*4)
- * @param {Float32Array} alpha - refined alpha [0, 1] (length = w*h)
- * @param {number} width
- * @param {number} height
- * @param {object} [opts]
- * @param {number} [opts.passes=4]
- * @param {number} [opts.strength=0.88]
- * @returns {Uint8ClampedArray} new decontaminated RGB buffer (length = w*h*4)
- */
 export function decontaminateEdges(rgba, alpha, width, height, opts = {}) {
   const n = width * height;
   const out = new Uint8ClampedArray(rgba);
@@ -572,24 +462,6 @@ function x0ClampMax(v, max) {
   return v > max ? max : v;
 }
 
-/**
- * Full high-precision post-processing pipeline turning a raw model probability mask
- * into a crisp, speckle-free, defringed RGBA buffer ready for PNG/WebP export.
- *
- * @param {Uint8ClampedArray} srcRgba - original full-res RGBA image data
- * @param {number} imgW
- * @param {number} imgH
- * @param {Float32Array} rawMask - normalized model probability mask [0, 1]
- * @param {number} maskW
- * @param {number} maskH
- * @param {object} [options]
- * @param {number} [options.edgeRefinement=50] - 0..100 slider (higher = cleaner/crisper edge, lower = softer hair)
- * @param {boolean} [options.guidedFilterEnabled=true]
- * @param {boolean} [options.removeSpeckles=true]
- * @param {boolean} [options.defringe=true]
- * @param {string} [options.bgColor='transparent'] - 'transparent' or '#RRGGBB'
- * @returns {{ rgba: Uint8ClampedArray, alpha: Float32Array, stats: { keptFraction: number, semiFraction: number } }}
- */
 export function refineAndCompositeMask(srcRgba, imgW, imgH, rawMask, maskW, maskH, options = {}) {
   const n = imgW * imgH;
   const refinement = clamp(Number(options.edgeRefinement ?? 50), 0, 100) / 100;
