@@ -64,8 +64,9 @@ const MODEL_SPECS = {
     label: 'IS-Net QDQ (Stabil & Tajam)',
     inputKey: 'input_image',
     needsSigmoid: false,
+    allowWebGpu: false, // onnxruntime-web WebGPU lacks MaxPool ceil_mode=True support used by IS-Net
     preferFp16OnGpu: false,
-    gpuDtypes: ['q8'],
+    gpuDtypes: [],
     wasmDtypes: ['q8'],
     sizeLabels: { q8: '44 MB', fp32: '176 MB' },
     sizeLabelFp16: '44 MB',
@@ -163,11 +164,12 @@ async function clearModelCache() {
 }
 
 function buildLoadAttempts(modelKey, caps) {
-  const spec = MODEL_SPECS[modelKey] || MODEL_SPECS['modnet'];
+  const spec = (hasOwn(MODEL_SPECS, modelKey) ? MODEL_SPECS[modelKey] : MODEL_SPECS['isnet-q8']);
   const attempts = [];
 
-  if (caps.webgpu) {
-    const gpuList = Array.isArray(spec.gpuDtypes) && spec.gpuDtypes.length
+  const canUseWebGpu = Boolean(caps && caps.webgpu && spec.allowWebGpu !== false);
+  if (canUseWebGpu) {
+    const gpuList = Array.isArray(spec.gpuDtypes)
       ? spec.gpuDtypes
       : (spec.preferFp16OnGpu ? ['fp16', 'fp32'] : ['fp32']);
     for (const dtype of gpuList) {
@@ -184,6 +186,29 @@ function buildLoadAttempts(modelKey, caps) {
   }
 
   return attempts;
+}
+
+function getWasmOnlyModels() {
+  return Object.keys(MODEL_SPECS).filter((k) => MODEL_SPECS[k].allowWebGpu === false);
+}
+
+function isWebGpuKernelError(err) {
+  const msg = String(err && err.message ? err.message : err || '').toLowerCase();
+  return (
+    msg.includes('maxpool') ||
+    msg.includes('ceil()') ||
+    msg.includes('webgpu') ||
+    msg.includes('wgsl') ||
+    msg.includes('jsep')
+  );
+}
+
+async function disposeSessionSafely(session) {
+  try {
+    if (session && session.model && typeof session.model.dispose === 'function') {
+      await session.model.dispose();
+    }
+  } catch (_e) {}
 }
 
 function extractMaskTensor(outputs, modelKey) {
@@ -308,11 +333,17 @@ async function loadSession(modelKey, requestId, forceDevice) {
   }
 
   let attempts = buildLoadAttempts(modelKey, caps);
-  if (forceDevice === 'wasm') {
+  if (forceDevice === 'wasm' || (forceDevice === 'webgpu' && spec.allowWebGpu === false)) {
     attempts = attempts.filter((a) => a.device === 'wasm');
-  } else if (forceDevice === 'webgpu' && caps.webgpu) {
+  } else if (forceDevice === 'webgpu' && caps.webgpu && spec.allowWebGpu !== false) {
     attempts = attempts.filter((a) => a.device === 'webgpu');
-    if (!attempts.length) attempts.push({ device: 'webgpu', dtype: 'fp32' });
+    if (!attempts.length && (!Array.isArray(spec.gpuDtypes) || spec.gpuDtypes.length > 0)) {
+      attempts.push({ device: 'webgpu', dtype: 'fp32' });
+    }
+  }
+  if (!attempts.length) {
+    const fallbackWasm = Array.isArray(spec.wasmDtypes) && spec.wasmDtypes.length ? spec.wasmDtypes[0] : 'fp32';
+    attempts.push({ device: 'wasm', dtype: fallbackWasm });
   }
 
   let lastErr = null;
@@ -367,11 +398,12 @@ async function loadSession(modelKey, requestId, forceDevice) {
       };
 
       const processor = await AutoProcessor.from_pretrained(spec.id);
-      const model = await AutoModel.from_pretrained(spec.id, {
+      const modelOptions = {
         device: attempt.device,
         dtype: attempt.dtype,
         progress_callback: progressCallback,
-      });
+      };
+      const model = await AutoModel.from_pretrained(spec.id, modelOptions);
 
       const sessionObj = {
         modelKey,
@@ -457,7 +489,13 @@ self.addEventListener('message', async (event) => {
     if (type === 'capabilities') {
       const caps = await detectCapabilities();
       const cachedModels = await inspectCachedModels();
-      self.postMessage({ type: 'capabilities', requestId, caps, cachedModels });
+      self.postMessage({
+        type: 'capabilities',
+        requestId,
+        caps,
+        cachedModels,
+        wasmOnlyModels: getWasmOnlyModels(),
+      });
       return;
     }
 
@@ -493,17 +531,25 @@ self.addEventListener('message', async (event) => {
       } catch (inferErr) {
         if (session.device === 'webgpu') {
           console.warn('[remove-bg-worker] WebGPU inference gagal, beralih ke WASM:', inferErr);
+          await disposeSessionSafely(session);
           loadedSessions.delete(modelKey);
           session = await loadSession(modelKey, requestId, 'wasm');
           postProgress(
             requestId,
             'infer',
             60,
-            `Menjalankan ulang dengan WASM (${session.dtype.toUpperCase()})...`,
+            `Menjalankan ulang dengan CPU / WASM (${session.dtype.toUpperCase()})...`,
             { device: session.device, dtype: session.dtype }
           );
           outputs = await runModelInference(session, modelKey, decoded.rawImage);
         } else {
+          if (isWebGpuKernelError(inferErr)) {
+            await disposeSessionSafely(session);
+            loadedSessions.delete(modelKey);
+            throw new Error(
+              'Perangkat GPU tidak mendukung operasi model ini. Muat ulang halaman (Ctrl+Shift+R) agar memakai mode CPU / WASM Q8, atau coba mesin MODNet.'
+            );
+          }
           throw inferErr;
         }
       }
