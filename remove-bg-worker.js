@@ -1,8 +1,3 @@
-/**
- * Dedicated Web Worker (ES Module) for 100% local in-browser AI background removal.
- * Runs ONNX inference via @huggingface/transformers v3 (WebGPU with WASM fallback)
- * and applies full-resolution Guided Filter + Speckle Filtering + Defringing off-thread.
- */
 
 import {
   AutoModel,
