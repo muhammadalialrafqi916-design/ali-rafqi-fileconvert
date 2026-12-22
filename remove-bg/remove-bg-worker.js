@@ -6,17 +6,44 @@ import {
 } from 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1/dist/transformers.min.js';
 import { refineAndCompositeMask } from './remove-bg-postprocess.js';
 
-// Always load ONNX models from HuggingFace CDN and cache permanently in browser Cache API
 env.allowLocalModels = false;
 env.useBrowserCache = true;
 env.allowRemoteModels = true;
 
-// Avoid SharedArrayBuffer errors when COOP/COEP headers are not enabled (required for Google OAuth / Turnstile compatibility)
 if (env.backends && env.backends.onnx && env.backends.onnx.wasm) {
   env.backends.onnx.wasm.proxy = false;
   if (!self.crossOriginIsolated) {
     env.backends.onnx.wasm.numThreads = 1;
   }
+}
+
+const ALLOWED_INPUT_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+const MAX_INPUT_BYTES = 25 * 1024 * 1024;
+const MAX_INPUT_PIXELS = 40 * 1000 * 1000;
+
+function hasOwn(obj, key) {
+  return Boolean(obj) && Object.prototype.hasOwnProperty.call(obj, key);
+}
+
+function hasValidImageMagicBytes(buffer, mimeType) {
+  if (!(buffer instanceof ArrayBuffer) || buffer.byteLength < 12) return false;
+  const b = new Uint8Array(buffer, 0, Math.min(16, buffer.byteLength));
+  if (mimeType === 'image/jpeg') {
+    return b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff;
+  }
+  if (mimeType === 'image/png') {
+    return (
+      b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47 &&
+      b[4] === 0x0d && b[5] === 0x0a && b[6] === 0x1a && b[7] === 0x0a
+    );
+  }
+  if (mimeType === 'image/webp') {
+    return (
+      b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 &&
+      b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50
+    );
+  }
+  return false;
 }
 
 const MODEL_SPECS = {
@@ -369,10 +396,24 @@ async function loadSession(modelKey, requestId, forceDevice) {
 }
 
 async function decodeImageToRgba(arrayBuffer, mimeType, maxOutputDim) {
-  const blob = new Blob([arrayBuffer], { type: mimeType || 'image/png' });
+  if (!(arrayBuffer instanceof ArrayBuffer) || arrayBuffer.byteLength < 12) {
+    throw new Error('File gambar tidak valid atau kosong.');
+  }
+  if (arrayBuffer.byteLength > MAX_INPUT_BYTES) {
+    throw new Error('Ukuran file terlalu besar (maksimal 25 MB untuk mode AI lokal).');
+  }
+  const safeMime = typeof mimeType === 'string' ? mimeType.trim().toLowerCase() : '';
+  if (!ALLOWED_INPUT_MIMES.has(safeMime) || !hasValidImageMagicBytes(arrayBuffer, safeMime)) {
+    throw new Error('Format gambar tidak didukung atau isi file rusak. Gunakan JPG, PNG, atau WebP asli.');
+  }
+  const blob = new Blob([arrayBuffer], { type: safeMime });
   const bitmap = await createImageBitmap(blob, { imageOrientation: 'from-image' });
   const origW = bitmap.width;
   const origH = bitmap.height;
+  if (!origW || !origH || origW * origH > MAX_INPUT_PIXELS) {
+    try { bitmap.close(); } catch (_e) {}
+    throw new Error('Resolusi gambar terlalu besar atau tidak valid (maksimal 40 MP).');
+  }
 
   const cap = Math.max(512, Math.min(4096, Number(maxOutputDim) || 2600));
   const scale = Math.min(1, cap / Math.max(origW, origH));
@@ -427,8 +468,12 @@ self.addEventListener('message', async (event) => {
     }
 
     if (type === 'remove-bg') {
-      const modelKey = MODEL_SPECS[msg.modelKey] ? msg.modelKey : 'isnet-q8';
-      const options = msg.options || {};
+      const requestedKey = typeof msg.modelKey === 'string' ? msg.modelKey : '';
+      const modelKey = hasOwn(MODEL_SPECS, requestedKey) ? requestedKey : 'isnet-q8';
+      const options = (msg.options && typeof msg.options === 'object') ? msg.options : {};
+      const safeEdge = Number.isFinite(Number(options.edgeRefinement))
+        ? Math.max(0, Math.min(100, Number(options.edgeRefinement)))
+        : 35;
       const tStart = performance.now();
 
       postProgress(requestId, 'decode', 4, 'Membaca gambar resolusi penuh...');
@@ -481,7 +526,7 @@ self.addEventListener('message', async (event) => {
         maskW,
         maskH,
         {
-          edgeRefinement: options.edgeRefinement ?? 35,
+          edgeRefinement: safeEdge,
           guidedFilterEnabled: options.guidedFilterEnabled !== false,
           removeSpeckles: options.removeSpeckles !== false,
           defringe: options.defringe !== false,
