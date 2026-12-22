@@ -3407,13 +3407,17 @@
             key: 'modnet',
             short: 'MODNet',
             size: '±25 MB',
-            desc: '<strong>MODNet (±25 MB)</strong> adalah model paling ringan &amp; cepat untuk foto orang/potret di HP maupun laptop. Hanya diunduh saat Anda memilih &amp; memproses dengannya.'
+            wasmOnly: false,
+            gpuDtypeLabel: 'FP32',
+            desc: '<strong>MODNet (±25 MB)</strong> adalah model paling ringan &amp; cepat untuk foto orang/potret di HP maupun laptop (mendukung WebGPU FP32 + fallback CPU/WASM). Hanya diunduh saat dipakai.'
           },
           'local-isnet': {
             key: 'isnet-q8',
             short: 'IS-Net QDQ',
             size: '±44 MB',
-            desc: '<strong>IS-Net QDQ (±44 MB · 1024px)</strong> adalah peningkatan ringan dari MODNet (lisensi MIT, aman komersial) dengan kuantisasi <em>weight-only</em> berpresisi FP32. Lebih stabil memisahkan rok/baju dari dinding bertekstur tanpa bocor bayangan.'
+            wasmOnly: true,
+            gpuDtypeLabel: 'Q8',
+            desc: '<strong>IS-Net QDQ (±44 MB · 1024px)</strong> adalah peningkatan ringan dari MODNet (lisensi MIT, aman komersial). Berjalan stabil di mode <strong>CPU / WASM Q8</strong> agar bebas error GPU di semua laptop &amp; HP, lebih rapi memisahkan baju/rok dari dinding bertekstur.'
           }
         };
 
@@ -3503,20 +3507,24 @@
 
         var cachedModelsMap = {};
         var lastCapsInfo = null;
+        var lastWasmOnlyModels = ['isnet-q8'];
         var updateAiMetaText = function () {
           var txtEl = document.getElementById('removebg-ai-meta-text');
           var clearEl = document.getElementById('removebg-clear-cache');
           if (!txtEl) return;
           var activeInfo = Object.prototype.hasOwnProperty.call(rbgModelInfo, selEngine.value) ? rbgModelInfo[selEngine.value] : rbgModelInfo['local-isnet'];
           var anyCached = Boolean(cachedModelsMap && Object.keys(cachedModelsMap).some(function (k) { return Boolean(cachedModelsMap[k]); }));
+          var isWasmOnly = Boolean(activeInfo.wasmOnly || (Array.isArray(lastWasmOnlyModels) && lastWasmOnlyModels.indexOf(activeInfo.key) !== -1));
           if (!lastCapsInfo) {
-            txtEl.textContent = 'Siap dijalankan lokal di browser (unduhan pertama ' + activeInfo.short + ' ' + activeInfo.size + ' perlu internet).';
+            txtEl.textContent = 'Siap dijalankan lokal di browser' + (isWasmOnly ? ' (CPU / WASM Q8)' : '') + ' — unduhan pertama ' + activeInfo.short + ' ' + activeInfo.size + ' perlu internet.';
             if (clearEl) clearEl.hidden = !anyCached;
             return;
           }
-          var accel = lastCapsInfo.webgpu
-            ? ('WebGPU' + (lastCapsInfo.shaderF16 ? ' FP16' : ' FP32'))
-            : 'CPU / WASM';
+          var accel = isWasmOnly
+            ? 'CPU / WASM Q8 (Stabil)'
+            : (lastCapsInfo.webgpu
+                ? ('WebGPU ' + (activeInfo.gpuDtypeLabel || 'FP32'))
+                : 'CPU / WASM');
           var isCached = Boolean(cachedModelsMap && cachedModelsMap[activeInfo.key]);
           txtEl.innerHTML = 'Mode: <strong>' + accel + '</strong> · Model ' + activeInfo.short + ': <strong>' + (isCached ? 'Tersimpan offline' : ('Unduh saat dipakai (' + activeInfo.size + ')')) + '</strong>';
           if (clearEl) clearEl.hidden = !anyCached;
@@ -3527,6 +3535,9 @@
             .then(function (info) {
               lastCapsInfo = info && info.caps ? info.caps : null;
               cachedModelsMap = (info && info.cachedModels) ? info.cachedModels : {};
+              if (info && Array.isArray(info.wasmOnlyModels)) {
+                lastWasmOnlyModels = info.wasmOnlyModels;
+              }
               updateAiMetaText();
             })
             .catch(function () {
