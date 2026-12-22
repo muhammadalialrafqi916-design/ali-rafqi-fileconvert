@@ -572,7 +572,7 @@
           </li>
           <li>
             <strong class="settings-feature-name">Hapus Latar Belakang <span class="settings-feature-meta">· AI Lokal</span></strong>
-            <p>Menghapus latar belakang foto menjadi PNG transparan langsung di browser menggunakan model AI ringan (MODNet ±25 MB). Foto tetap berada di perangkat, model tersimpan di cache agar proses berikutnya cepat, dan opsi AI Cloud tersedia bila diaktifkan untuk objek atau screenshot tanpa orang.</p>
+            <p>Menghapus latar belakang foto menjadi PNG transparan langsung di browser dengan 3 pilihan mesin: AI Lokal <strong>IS-Net QDQ (±44 MB)</strong>, <strong>MODNet (±25 MB)</strong> yang hanya diunduh saat dipakai, dan opsi <strong>AI Cloud</strong> bila aktif. Foto tetap di perangkat dan tersedia kuas Rapikan Manual.</p>
           </li>
           <li>
             <strong class="settings-feature-name">AI Sumarice <span class="settings-feature-meta">· Ringkas Dokumen</span></strong>
@@ -662,6 +662,108 @@
         <span>Berikutnya</span>
         <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg>
       </button>
+    </div>
+  </dialog>
+
+  <dialog class="modal rbg-editor-dialog" id="rbg-editor-dialog" aria-labelledby="rbg-editor-title">
+    <div class="rbg-editor-header">
+      <div class="rbg-editor-heading">
+        <h2 id="rbg-editor-title">Rapikan Hasil Hapus Latar</h2>
+        <p class="rbg-editor-subtitle" id="rbg-editor-subtitle">Pilih kuas Pulihkan atau Hapus untuk menyempurnakan tepi subjek</p>
+      </div>
+      <div class="rbg-editor-head-actions">
+        <button class="rbg-ed-btn is-icon-text" id="rbg-ed-undo" type="button" title="Urungkan (Ctrl+Z)" disabled>
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+          <span>Undo</span>
+        </button>
+        <button class="rbg-ed-btn is-icon-text" id="rbg-ed-redo" type="button" title="Ulangi (Ctrl+Y)" disabled>
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>
+          <span>Redo</span>
+        </button>
+        <button class="rbg-ed-btn" id="rbg-ed-reset" type="button" title="Kembalikan ke hasil AI awal">Reset AI</button>
+        <button class="modal-close" id="rbg-ed-close" type="button" aria-label="Tutup editor">×</button>
+      </div>
+    </div>
+
+    <div class="rbg-editor-body">
+      <div class="rbg-editor-stage" id="rbg-ed-stage" data-backdrop="checker">
+        <canvas class="rbg-editor-canvas" id="rbg-ed-canvas"></canvas>
+        <div class="rbg-editor-cursor" id="rbg-ed-cursor" aria-hidden="true" hidden></div>
+        <div class="rbg-editor-loading" id="rbg-ed-loading" hidden>Menyiapkan kanvas resolusi penuh…</div>
+        <div class="rbg-editor-zoombar" role="toolbar" aria-label="Kontrol zoom kanvas">
+          <button class="rbg-zoom-btn" id="rbg-ed-zoom-out" type="button" aria-label="Perkecil zoom">−</button>
+          <span class="rbg-zoom-label" id="rbg-ed-zoom-label">100%</span>
+          <button class="rbg-zoom-btn" id="rbg-ed-zoom-in" type="button" aria-label="Perbesar zoom">+</button>
+          <button class="rbg-zoom-fit" id="rbg-ed-zoom-fit" type="button" title="Sesuaikan ke layar (0)">Pas</button>
+        </div>
+      </div>
+
+      <aside class="rbg-editor-panel" aria-label="Alat penyuntingan manual">
+        <div class="rbg-panel-section">
+          <span class="rbg-panel-label">Alat Kuas</span>
+          <div class="rbg-tool-grid" role="group" aria-label="Pilih alat kuas">
+            <button class="rbg-tool-btn is-active" id="rbg-ed-tool-restore" type="button" data-rbg-tool="restore" aria-pressed="true">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>
+              <span>Pulihkan</span>
+            </button>
+            <button class="rbg-tool-btn" id="rbg-ed-tool-erase" type="button" data-rbg-tool="erase" aria-pressed="false">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"/><path d="M22 21H7"/><path d="m5 11 9 9"/></svg>
+              <span>Hapus</span>
+            </button>
+            <button class="rbg-tool-btn" id="rbg-ed-tool-pan" type="button" data-rbg-tool="pan" aria-pressed="false">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 11V6a2 2 0 0 0-4 0v4"/><path d="M14 10V4a2 2 0 0 0-4 0v6"/><path d="M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.9-5.9-2.3L3.3 16.9a2 2 0 0 1 2.8-2.8L8 16"/></svg>
+              <span>Geser</span>
+            </button>
+          </div>
+          <p class="rbg-tool-desc" id="rbg-ed-tool-desc">Usap pada bagian yang terpotong (seperti rok atau rambut) untuk mengembalikan dari foto asli.</p>
+        </div>
+
+        <div class="rbg-panel-section">
+          <div class="rbg-slider-row">
+            <label for="rbg-ed-brush-size">Ukuran Kuas</label>
+            <span class="rbg-slider-val" id="rbg-ed-size-val">42 px</span>
+          </div>
+          <input class="rbg-ed-range" id="rbg-ed-brush-size" type="range" min="4" max="180" value="42">
+
+          <div class="rbg-slider-row rbg-slider-row-spaced">
+            <label for="rbg-ed-softness">Kelembutan Tepi</label>
+            <span class="rbg-slider-val" id="rbg-ed-soft-val">25%</span>
+          </div>
+          <input class="rbg-ed-range" id="rbg-ed-softness" type="range" min="0" max="100" value="25">
+        </div>
+
+        <div class="rbg-panel-section">
+          <span class="rbg-panel-label">Latar Pratinjau</span>
+          <div class="rbg-backdrop-grid" role="group" aria-label="Pilih latar pratinjau">
+            <button class="rbg-backdrop-btn is-active" type="button" data-rbg-backdrop="checker">Kotak</button>
+            <button class="rbg-backdrop-btn" type="button" data-rbg-backdrop="white">Putih</button>
+            <button class="rbg-backdrop-btn" type="button" data-rbg-backdrop="dark">Gelap</button>
+            <button class="rbg-backdrop-btn" type="button" data-rbg-backdrop="mask">Masker</button>
+          </div>
+          <button class="rbg-ed-btn rbg-compare-btn" id="rbg-ed-compare" type="button" aria-pressed="false">Lihat Foto Asli</button>
+        </div>
+
+        <div class="rbg-panel-section">
+          <label class="rbg-panel-label" for="rbg-ed-export-bg">Latar Hasil Simpan</label>
+          <select class="rbg-ed-select" id="rbg-ed-export-bg">
+            <option value="transparent">Transparan (PNG)</option>
+            <option value="#ffffff">Putih Bersih (#FFFFFF)</option>
+            <option value="#000000">Hitam (#000000)</option>
+            <option value="custom">Warna Custom</option>
+          </select>
+          <input class="rbg-ed-color-input" id="rbg-ed-export-color" type="color" value="#6553e8" aria-label="Pilih warna latar hasil simpan" hidden>
+        </div>
+
+        <p class="rbg-editor-shortcuts">Pintasan: <strong>R</strong> Pulihkan · <strong>E</strong> Hapus · <strong>H</strong> / tahan <strong>Spasi</strong> Geser · <strong>[</strong> <strong>]</strong> Ukuran · <strong>Ctrl+Z</strong> Undo</p>
+      </aside>
+    </div>
+
+    <div class="rbg-editor-footer">
+      <span class="rbg-editor-meta" id="rbg-ed-meta">Siap disunting</span>
+      <div class="rbg-editor-footer-actions">
+        <button class="outline-button" id="rbg-ed-cancel" type="button">Batal</button>
+        <button class="primary-button" id="rbg-ed-save" type="button">Simpan Perubahan</button>
+      </div>
     </div>
   </dialog>
 
