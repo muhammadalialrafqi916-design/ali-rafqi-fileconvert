@@ -3402,13 +3402,29 @@
         rbgGroup.className = 'option-group';
         rbgGroup.style.cssText = 'display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; width: 100%;';
 
+        var rbgModelInfo = {
+          'local-modnet': {
+            key: 'modnet',
+            short: 'MODNet',
+            size: '±25 MB',
+            desc: '<strong>MODNet (±25 MB)</strong> adalah model paling ringan &amp; cepat untuk foto orang/potret di HP maupun laptop. Hanya diunduh saat Anda memilih &amp; memproses dengannya.'
+          },
+          'local-isnet': {
+            key: 'isnet-q8',
+            short: 'IS-Net QDQ',
+            size: '±44 MB',
+            desc: '<strong>IS-Net QDQ (±44 MB · 1024px)</strong> adalah peningkatan ringan dari MODNet (lisensi MIT, aman komersial) dengan kuantisasi <em>weight-only</em> berpresisi FP32. Lebih stabil memisahkan rok/baju dari dinding bertekstur tanpa bocor bayangan.'
+          }
+        };
+
         var lblEngine = document.createElement('label');
         lblEngine.className = 'field compact';
         lblEngine.innerHTML = '<span>Mesin Pemroses</span>';
         var selEngine = document.createElement('select');
         selEngine.id = 'removebg-engine-select';
         selEngine.innerHTML =
-          '<option value="local-ai">Lokal Browser AI (MODNet · Gratis ±25 MB)</option>' +
+          '<option value="local-isnet" selected>AI Lokal · IS-Net QDQ (Stabil &amp; Tajam · ±44 MB)</option>' +
+          '<option value="local-modnet">AI Lokal · MODNet (Cepat &amp; Ringan · ±25 MB)</option>' +
           '<option value="removebg-api">AI Cloud (Poof.bg · Foto &amp; Objek)</option>';
         lblEngine.appendChild(selEngine);
 
@@ -3452,13 +3468,13 @@
         var lblEdgeRefine = document.createElement('label');
         lblEdgeRefine.className = 'field compact';
         lblEdgeRefine.id = 'removebg-edge-wrap';
-        lblEdgeRefine.innerHTML = '<span>Ketajaman Tepi: <strong id="removebg-edge-out">50%</strong></span>';
+        lblEdgeRefine.innerHTML = '<span>Ketajaman Tepi: <strong id="removebg-edge-out">35%</strong></span>';
         var inpEdge = document.createElement('input');
         inpEdge.type = 'range';
         inpEdge.id = 'removebg-edge-refinement';
         inpEdge.min = '0';
         inpEdge.max = '100';
-        inpEdge.value = '50';
+        inpEdge.value = '35';
         inpEdge.addEventListener('input', function () {
           var out = document.getElementById('removebg-edge-out');
           if (out) out.textContent = this.value + '%';
@@ -3483,7 +3499,7 @@
         var rbgNote = document.createElement('div');
         rbgNote.className = 'option-group note-options';
         rbgNote.style.gridColumn = '1 / -1';
-        rbgNote.innerHTML = '<span>ℹ</span><p id="removebg-status-note"><strong>Lokal Browser AI (MODNet)</strong> memproses foto langsung di perangkat Anda dengan perapihan tepi otomatis (Guided Filter &amp; Defringing). Model ringan (±25 MB) hanya diunduh sekali lalu tersimpan di cache browser.</p>';
+        rbgNote.innerHTML = '<span>ℹ</span><p id="removebg-status-note">' + rbgModelInfo['local-isnet'].desc + '</p>';
 
         var cachedModelsMap = {};
         var lastCapsInfo = null;
@@ -3491,16 +3507,19 @@
           var txtEl = document.getElementById('removebg-ai-meta-text');
           var clearEl = document.getElementById('removebg-clear-cache');
           if (!txtEl) return;
+          var activeInfo = Object.prototype.hasOwnProperty.call(rbgModelInfo, selEngine.value) ? rbgModelInfo[selEngine.value] : rbgModelInfo['local-isnet'];
+          var anyCached = Boolean(cachedModelsMap && Object.keys(cachedModelsMap).some(function (k) { return Boolean(cachedModelsMap[k]); }));
           if (!lastCapsInfo) {
-            txtEl.textContent = 'Siap dijalankan lokal di browser (unduhan pertama MODNet ±25 MB perlu internet).';
+            txtEl.textContent = 'Siap dijalankan lokal di browser (unduhan pertama ' + activeInfo.short + ' ' + activeInfo.size + ' perlu internet).';
+            if (clearEl) clearEl.hidden = !anyCached;
             return;
           }
           var accel = lastCapsInfo.webgpu
             ? ('WebGPU' + (lastCapsInfo.shaderF16 ? ' FP16' : ' FP32'))
             : 'CPU / WASM';
-          var isCached = Boolean(cachedModelsMap && cachedModelsMap.modnet);
-          txtEl.innerHTML = 'Mode: <strong>' + accel + '</strong> · Model MODNet: <strong>' + (isCached ? 'Tersimpan offline' : 'Unduh saat dipakai (±25 MB)') + '</strong>';
-          if (clearEl) clearEl.hidden = !isCached;
+          var isCached = Boolean(cachedModelsMap && cachedModelsMap[activeInfo.key]);
+          txtEl.innerHTML = 'Mode: <strong>' + accel + '</strong> · Model ' + activeInfo.short + ': <strong>' + (isCached ? 'Tersimpan offline' : ('Unduh saat dipakai (' + activeInfo.size + ')')) + '</strong>';
+          if (clearEl) clearEl.hidden = !anyCached;
         };
 
         var refreshRbgMeta = function () {
@@ -3520,7 +3539,8 @@
         rbgMetaBar._refreshMeta = refreshRbgMeta;
 
         var syncRbgOptionState = function () {
-          var isAiLocal = selEngine.value === 'local-ai';
+          var isAiLocal = selEngine.value !== 'removebg-api';
+          var activeInfo = Object.prototype.hasOwnProperty.call(rbgModelInfo, selEngine.value) ? rbgModelInfo[selEngine.value] : rbgModelInfo['local-isnet'];
           lblEdgeRefine.hidden = !isAiLocal;
           rbgMetaBar.hidden = !isAiLocal;
           lblSubject.hidden = isAiLocal;
@@ -3529,10 +3549,10 @@
           var noteEl = document.getElementById('removebg-status-note');
           if (noteEl) {
             if (isAiLocal) {
-              noteEl.innerHTML = '<strong>Lokal Browser AI (MODNet)</strong> memproses foto langsung di perangkat Anda tanpa batas kuota, lengkap dengan perapihan tepi otomatis. Paling optimal untuk foto orang/potret dan subjek jelas.';
+              noteEl.innerHTML = activeInfo.desc;
               updateAiMetaText();
             } else {
-              noteEl.innerHTML = '<strong>AI Cloud</strong> menghapus latar foto orang, produk, &amp; objek menjadi PNG transparan lewat server. Gunakan <strong>Lokal Browser AI</strong> jika kuota habis atau ingin ganti warna latar.';
+              noteEl.innerHTML = '<strong>AI Cloud</strong> menghapus latar foto orang, produk, &amp; objek menjadi PNG transparan lewat server. Gunakan <strong>AI Lokal</strong> jika kuota habis atau ingin ganti warna latar.';
             }
           }
         };
@@ -3545,7 +3565,7 @@
             .then(function () {
               cachedModelsMap = {};
               updateAiMetaText();
-              showToast('Cache model MODNet berhasil dibersihkan.', 'success');
+              showToast('Semua cache model AI lokal berhasil dibersihkan.', 'success');
             })
             .catch(function (err) {
               showToast('Gagal menghapus cache model: ' + (err && err.message ? err.message : 'Coba lagi.'), 'error');
@@ -3577,7 +3597,7 @@
               var cloudOpt = selEngine.querySelector('option[value="removebg-api"]');
               if (cloudOpt) cloudOpt.textContent = 'AI Cloud (Belum aktif)';
               if (selEngine.value === 'removebg-api') {
-                selEngine.value = 'local-ai';
+                selEngine.value = 'local-isnet';
                 syncRbgOptionState();
               }
             }
@@ -4988,6 +5008,18 @@
       download.textContent = isPlainText ? 'Unduh TXT' : (isDocx ? 'Unduh DOCX' : (isZip ? 'Unduh ZIP' : 'Unduh'));
       actionsDiv.append(download);
 
+      if (type.startsWith('image/') && result.isCutoutEditable) {
+        var manualEditBtn = document.createElement('button');
+        manualEditBtn.className = 'download-one rbg-edit-trigger';
+        manualEditBtn.type = 'button';
+        manualEditBtn.textContent = 'Rapikan Manual';
+        manualEditBtn.title = 'Sempurnakan potongan dengan kuas Pulihkan atau Hapus manual';
+        manualEditBtn.addEventListener('click', function () {
+          openRbgCutoutEditor(result, index);
+        });
+        actionsDiv.append(manualEditBtn);
+      }
+
       if (type.startsWith('image/') || isPlainText || isTextCode || (isDocx && result.textContent)) {
         var copyBtn = document.createElement('button');
         copyBtn.className = 'download-one';
@@ -5120,25 +5152,32 @@
         var rbgBgColorEl = document.getElementById('removebg-bg-color');
         var rbgEdgeEl = document.getElementById('removebg-edge-refinement');
 
-        var rbgEngine = rbgEngineEl ? rbgEngineEl.value : 'local-ai';
+        var rbgEngine = rbgEngineEl ? rbgEngineEl.value : 'local-isnet';
+        var isRbgLocal = rbgEngine !== 'removebg-api';
+        var rbgModelMap = {
+          'local-modnet': 'modnet',
+          'local-isnet': 'isnet-q8',
+          'local-ai': 'modnet'
+        };
+        var rbgModelKey = Object.prototype.hasOwnProperty.call(rbgModelMap, rbgEngine) ? rbgModelMap[rbgEngine] : 'isnet-q8';
         var rbgSubject = rbgSubjEl ? rbgSubjEl.value : 'auto';
         var rbgBgMode = rbgBgModeEl ? rbgBgModeEl.value : 'transparent';
-        var rbgBgColor = (rbgEngine === 'local-ai')
+        var rbgBgColor = isRbgLocal
           ? (rbgBgMode === 'white' ? '#ffffff' : (rbgBgMode === 'custom' && rbgBgColorEl ? rbgBgColorEl.value : 'transparent'))
           : 'transparent';
-        var rbgEdgeRefinement = rbgEdgeEl ? parseInt(rbgEdgeEl.value, 10) : 50;
+        var rbgEdgeRefinement = rbgEdgeEl ? parseInt(rbgEdgeEl.value, 10) : 35;
 
         for (var rb = 0; rb < state.files.length; rb++) {
           var rbBase = 5 + (rb / state.files.length) * 90;
           var rbSpan = 90 / state.files.length;
           updateProgress(rbBase, 'Menghapus background ' + (rb + 1) + '/' + state.files.length);
           try {
-            if (rbgEngine === 'local-ai') {
+            if (isRbgLocal) {
               outputs.push(await removeBackgroundWithLocalAi(
                 state.files[rb],
                 {
-                  modelKey: 'modnet',
-                  edgeRefinement: Number.isFinite(rbgEdgeRefinement) ? rbgEdgeRefinement : 50,
+                  modelKey: rbgModelKey,
+                  edgeRefinement: Number.isFinite(rbgEdgeRefinement) ? rbgEdgeRefinement : 35,
                   bgColor: rbgBgColor,
                   outputFormat: 'png',
                   maxOutputDim: 2600
@@ -5436,6 +5475,9 @@
       filename: baseName + '_nobg.png',
       sourceName: file.name,
       isTransparentCutout: true,
+      isCutoutEditable: true,
+      originalFile: file,
+      bgColor: 'transparent',
       note: 'AI Cloud · PNG Transparan'
     };
   }
@@ -5466,7 +5508,7 @@
     }
     var worker;
     try {
-      worker = new Worker('./remove-bg-worker.js', { type: 'module' });
+      worker = new Worker('./remove-bg/remove-bg-worker.js', { type: 'module' });
     } catch (e) {
       throw new Error('Browser belum mendukung module Web Worker. Gunakan AI Cloud atau mode Cepat Lokal.');
     }
@@ -5535,7 +5577,7 @@
         mimeType: mimeType,
         buffer: buffer,
         options: {
-          edgeRefinement: opts.edgeRefinement != null ? opts.edgeRefinement : 50,
+          edgeRefinement: opts.edgeRefinement != null ? opts.edgeRefinement : 35,
           guidedFilterEnabled: true,
           removeSpeckles: true,
           defringe: true,
@@ -5556,12 +5598,20 @@
     var engineTag = (res.device ? String(res.device).toUpperCase() : 'LOKAL') +
       (res.dtype ? (' ' + String(res.dtype).toUpperCase()) : '');
 
+    var alphaMaskBytes = res.alphaBuffer ? new Uint8Array(res.alphaBuffer) : null;
+
     return {
       blob: outBlob,
       filename: baseName + '_nobg.' + outExt,
       sourceName: file.name,
       isTransparentCutout: !useSolidBg,
-      note: 'AI Lokal (MODNet · ' + engineTag + ')' + (useSolidBg ? (' · Latar ' + opts.bgColor) : ' · Transparan PNG')
+      isCutoutEditable: true,
+      originalFile: file,
+      bgColor: opts.bgColor || 'transparent',
+      outputFormat: opts.outputFormat || 'png',
+      alphaBytes: alphaMaskBytes,
+      initialAlphaBytes: alphaMaskBytes ? new Uint8Array(alphaMaskBytes) : null,
+      note: 'AI Lokal (' + (res.modelLabel ? res.modelLabel.split(' ')[0] : String(opts.modelKey || 'MODNet').toUpperCase()) + ' · ' + engineTag + ')' + (useSolidBg ? (' · Latar ' + opts.bgColor) : ' · Transparan PNG')
     };
   }
 
@@ -9515,6 +9565,1001 @@
         note: bf.pageCount + ' halaman'
       };
     });
+  }
+
+  // =========================================================================
+  // Manual Cutout Studio (Kuas Hapus & Pulihkan) — High-Precision Mask Editor
+  // =========================================================================
+  var rbgEditorMathPromise = null;
+  var rbgEd = {
+    wired: false,
+    isSaving: false,
+    math: null,
+    result: null,
+    width: 0,
+    height: 0,
+    origRgba: null,
+    origCanvas: null,
+    compCanvas: null,
+    compCtx: null,
+    compImageData: null,
+    mask: null,
+    initialMask: null,
+    undoStack: [],
+    redoStack: [],
+    maxHistory: 28,
+    tool: 'restore',
+    brushSize: 42,
+    softness: 0.25,
+    backdrop: 'checker',
+    compareOriginal: false,
+    zoom: 1,
+    panX: 0,
+    panY: 0,
+    spaceHeld: false,
+    isDrawing: false,
+    isPanning: false,
+    panStartX: 0,
+    panStartY: 0,
+    panOrigX: 0,
+    panOrigY: 0,
+    lastImgPt: null,
+    strokeBeforePatch: null,
+    strokeDirtyBounds: null,
+    strokePrevMask: null,
+    activePointers: new Map(),
+    pinchStartDist: 0,
+    pinchStartZoom: 1,
+    pinchMidX: 0,
+    pinchMidY: 0,
+    rafId: 0,
+    isDirty: false,
+    stageRect: null
+  };
+
+  /* @RBG_EDITOR_MATH_START */
+  var rbgEditorMathImpl = (function () {
+    function clamp(v, min, max) {
+      return v < min ? min : v > max ? max : v;
+    }
+    function computeFitZoom(imgW, imgH, viewW, viewH, padding) {
+      var pad = padding == null ? 28 : padding;
+      var safeW = Math.max(1, Number(imgW) || 1);
+      var safeH = Math.max(1, Number(imgH) || 1);
+      var availW = Math.max(32, (Number(viewW) || 1) - pad * 2);
+      var availH = Math.max(32, (Number(viewH) || 1) - pad * 2);
+      return clamp(Math.min(availW / safeW, availH / safeH), 0.05, 8);
+    }
+    function stageToImagePoint(localX, localY, stageW, stageH, imgW, imgH, zoom, panX, panY) {
+      var safeZoom = Math.max(0.05, Number(zoom) || 1);
+      var cx = stageW * 0.5 + (Number(panX) || 0);
+      var cy = stageH * 0.5 + (Number(panY) || 0);
+      return {
+        x: (localX - cx) / safeZoom + imgW * 0.5,
+        y: (localY - cy) / safeZoom + imgH * 0.5
+      };
+    }
+    function zoomAroundPoint(localX, localY, stageW, stageH, oldZoom, newZoom, panX, panY) {
+      var safeOld = Math.max(0.05, Number(oldZoom) || 1);
+      var safeNew = clamp(Number(newZoom) || 1, 0.05, 10);
+      var dx = localX - stageW * 0.5 - (Number(panX) || 0);
+      var dy = localY - stageH * 0.5 - (Number(panY) || 0);
+      var ratio = safeNew / safeOld;
+      return {
+        panX: (Number(panX) || 0) - dx * (ratio - 1),
+        panY: (Number(panY) || 0) - dy * (ratio - 1)
+      };
+    }
+    function interpolateStrokePoints(p0, p1, brushRadius, includeStart) {
+      var step = clamp(brushRadius * 0.25, 1, 14);
+      var dx = p1.x - p0.x;
+      var dy = p1.y - p0.y;
+      var dist = Math.hypot(dx, dy);
+      var pts = [];
+      if (includeStart) pts.push({ x: p0.x, y: p0.y });
+      if (dist < 0.001) {
+        if (!includeStart) pts.push({ x: p1.x, y: p1.y });
+        return pts;
+      }
+      var steps = Math.max(1, Math.ceil(dist / step));
+      for (var i = 1; i <= steps; i++) {
+        var t = i / steps;
+        pts.push({ x: p0.x + dx * t, y: p0.y + dy * t });
+      }
+      return pts;
+    }
+    function brushFalloff(normDist, softness) {
+      if (normDist >= 1) return 0;
+      var s = clamp(Number(softness) || 0, 0, 1);
+      var inner = 1 - s;
+      if (normDist <= inner) return 1;
+      var t = clamp((1 - normDist) / Math.max(1e-4, s), 0, 1);
+      return t * t * (3 - 2 * t);
+    }
+    function applyBrushStampToMask(mask, width, height, cx, cy, radius, mode, softness, strength) {
+      var r = Math.max(0.5, Number(radius) || 1);
+      var x0 = Math.max(0, Math.floor(cx - r));
+      var y0 = Math.max(0, Math.floor(cy - r));
+      var x1 = Math.min(width - 1, Math.ceil(cx + r));
+      var y1 = Math.min(height - 1, Math.ceil(cy + r));
+      if (x0 > x1 || y0 > y1) return null;
+      var isRestore = mode === 'restore';
+      var s = clamp(Number(softness == null ? 0.25 : softness), 0, 1);
+      var power = clamp(Number(strength == null ? 1 : strength), 0.05, 1);
+      var r2 = r * r;
+      for (var y = y0; y <= y1; y++) {
+        var dy = y - cy;
+        var dy2 = dy * dy;
+        var row = y * width;
+        for (var x = x0; x <= x1; x++) {
+          var dx = x - cx;
+          var d2 = dx * dx + dy2;
+          if (d2 > r2) continue;
+          var falloff = brushFalloff(Math.sqrt(d2) / r, s) * power;
+          if (falloff <= 0.002) continue;
+          var idx = row + x;
+          var cur = mask[idx];
+          if (isRestore) {
+            var nextR = cur + (255 - cur) * falloff;
+            mask[idx] = nextR > cur ? Math.min(255, Math.round(nextR)) : cur;
+          } else {
+            var nextE = cur * (1 - falloff);
+            mask[idx] = nextE < cur ? Math.max(0, Math.round(nextE)) : cur;
+          }
+        }
+      }
+      return { x0: x0, y0: y0, x1: x1, y1: y1 };
+    }
+    function unionBounds(a, b) {
+      if (!a) return b ? { x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1 } : null;
+      if (!b) return { x0: a.x0, y0: a.y0, x1: a.x1, y1: a.y1 };
+      return {
+        x0: Math.min(a.x0, b.x0),
+        y0: Math.min(a.y0, b.y0),
+        x1: Math.max(a.x1, b.x1),
+        y1: Math.max(a.y1, b.y1)
+      };
+    }
+    function captureMaskPatch(mask, width, bounds) {
+      var w = bounds.x1 - bounds.x0 + 1;
+      var h = bounds.y1 - bounds.y0 + 1;
+      var data = new Uint8ClampedArray(w * h);
+      for (var row = 0; row < h; row++) {
+        var srcStart = (bounds.y0 + row) * width + bounds.x0;
+        data.set(mask.subarray(srcStart, srcStart + w), row * w);
+      }
+      return { x0: bounds.x0, y0: bounds.y0, w: w, h: h, data: data };
+    }
+    function applyMaskPatch(mask, width, patch) {
+      for (var row = 0; row < patch.h; row++) {
+        var dstStart = (patch.y0 + row) * width + patch.x0;
+        var srcStart = row * patch.w;
+        mask.set(patch.data.subarray(srcStart, srcStart + patch.w), dstStart);
+      }
+    }
+    function computeKeptPercent(mask) {
+      if (!mask || !mask.length) return 0;
+      var kept = 0;
+      for (var i = 0; i < mask.length; i++) {
+        if (mask[i] >= 128) kept++;
+      }
+      return Math.round((kept / mask.length) * 100);
+    }
+    return {
+      clamp: clamp,
+      computeFitZoom: computeFitZoom,
+      stageToImagePoint: stageToImagePoint,
+      zoomAroundPoint: zoomAroundPoint,
+      interpolateStrokePoints: interpolateStrokePoints,
+      brushFalloff: brushFalloff,
+      applyBrushStampToMask: applyBrushStampToMask,
+      unionBounds: unionBounds,
+      captureMaskPatch: captureMaskPatch,
+      applyMaskPatch: applyMaskPatch,
+      computeKeptPercent: computeKeptPercent
+    };
+  })();
+  /* @RBG_EDITOR_MATH_END */
+
+  function loadRbgEditorMath() {
+    if (!rbgEditorMathPromise) {
+      rbgEditorMathPromise = Promise.resolve(rbgEditorMathImpl);
+    }
+    return rbgEditorMathPromise;
+  }
+
+  function rbgEdEl(id) {
+    return document.getElementById(id);
+  }
+
+  function rbgEdParseHex(hex) {
+    if (typeof hex !== 'string') return null;
+    var c = hex.trim().replace(/^#/, '');
+    if (/^[0-9a-fA-F]{3}$/.test(c)) {
+      return [parseInt(c[0] + c[0], 16), parseInt(c[1] + c[1], 16), parseInt(c[2] + c[2], 16)];
+    }
+    if (/^[0-9a-fA-F]{6}$/.test(c)) {
+      return [parseInt(c.slice(0, 2), 16), parseInt(c.slice(2, 4), 16), parseInt(c.slice(4, 6), 16)];
+    }
+    return null;
+  }
+
+  function rbgEdUpdateCompRegion(x0, y0, x1, y1) {
+    if (!rbgEd.compImageData || !rbgEd.origRgba || !rbgEd.mask) return;
+    var w = rbgEd.width;
+    var dst = rbgEd.compImageData.data;
+    var src = rbgEd.origRgba;
+    var mask = rbgEd.mask;
+    var isMaskView = rbgEd.backdrop === 'mask';
+
+    var bx0 = Math.max(0, x0 | 0);
+    var by0 = Math.max(0, y0 | 0);
+    var bx1 = Math.min(w - 1, x1 | 0);
+    var by1 = Math.min(rbgEd.height - 1, y1 | 0);
+    if (bx0 > bx1 || by0 > by1) return;
+
+    for (var y = by0; y <= by1; y++) {
+      var row = y * w;
+      for (var x = bx0; x <= bx1; x++) {
+        var i = row + x;
+        var p4 = i * 4;
+        var aByte = mask[i];
+        if (isMaskView) {
+          var inv = (255 - aByte) / 255;
+          var tintMix = inv * 0.62;
+          dst[p4] = Math.round(src[p4] * (1 - tintMix) + 235 * tintMix);
+          dst[p4 + 1] = Math.round(src[p4 + 1] * (1 - tintMix) + 52 * tintMix);
+          dst[p4 + 2] = Math.round(src[p4 + 2] * (1 - tintMix) + 86 * tintMix);
+          dst[p4 + 3] = 255;
+        } else {
+          dst[p4] = src[p4];
+          dst[p4 + 1] = src[p4 + 1];
+          dst[p4 + 2] = src[p4 + 2];
+          dst[p4 + 3] = aByte;
+        }
+      }
+    }
+    rbgEd.compCtx.putImageData(rbgEd.compImageData, 0, 0, bx0, by0, bx1 - bx0 + 1, by1 - by0 + 1);
+  }
+
+  function rbgEdScheduleDraw() {
+    if (rbgEd.rafId) return;
+    rbgEd.rafId = requestAnimationFrame(function () {
+      rbgEd.rafId = 0;
+      rbgEdDrawStage();
+    });
+  }
+
+  function rbgEdDrawStage() {
+    var canvas = rbgEdEl('rbg-ed-canvas');
+    var stage = rbgEdEl('rbg-ed-stage');
+    if (!canvas || !stage || !rbgEd.width || !rbgEd.height) return;
+
+    var rect = stage.getBoundingClientRect();
+    var cssW = Math.max(1, Math.round(rect.width));
+    var cssH = Math.max(1, Math.round(rect.height));
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    var targetW = Math.round(cssW * dpr);
+    var targetH = Math.round(cssH * dpr);
+    if (canvas.width !== targetW || canvas.height !== targetH) {
+      canvas.width = targetW;
+      canvas.height = targetH;
+    }
+
+    var ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, cssW, cssH);
+
+    var drawW = rbgEd.width * rbgEd.zoom;
+    var drawH = rbgEd.height * rbgEd.zoom;
+    var drawX = cssW * 0.5 + rbgEd.panX - drawW * 0.5;
+    var drawY = cssH * 0.5 + rbgEd.panY - drawH * 0.5;
+
+    // Subtle crisp frame around active canvas bounds
+    ctx.save();
+    var isDark = document.body.classList.contains('dark-theme');
+    ctx.strokeStyle = (rbgEd.backdrop === 'white' || (!isDark && rbgEd.backdrop === 'checker'))
+      ? 'rgba(23,21,41,0.18)'
+      : 'rgba(255,255,255,0.22)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(Math.floor(drawX) - 0.5, Math.floor(drawY) - 0.5, Math.ceil(drawW) + 1, Math.ceil(drawH) + 1);
+
+    ctx.imageSmoothingEnabled = rbgEd.zoom < 1.5;
+    ctx.imageSmoothingQuality = 'high';
+
+    var sourceCanvas = rbgEd.compareOriginal ? rbgEd.origCanvas : rbgEd.compCanvas;
+    if (sourceCanvas) {
+      ctx.drawImage(sourceCanvas, drawX, drawY, drawW, drawH);
+    }
+    ctx.restore();
+
+    var zLabel = rbgEdEl('rbg-ed-zoom-label');
+    if (zLabel) zLabel.textContent = Math.round(rbgEd.zoom * 100) + '%';
+  }
+
+  function rbgEdSyncControls() {
+    var undoBtn = rbgEdEl('rbg-ed-undo');
+    var redoBtn = rbgEdEl('rbg-ed-redo');
+    if (undoBtn) undoBtn.disabled = rbgEd.undoStack.length === 0;
+    if (redoBtn) redoBtn.disabled = rbgEd.redoStack.length === 0;
+
+    var tools = document.querySelectorAll('#rbg-editor-dialog [data-rbg-tool]');
+    for (var i = 0; i < tools.length; i++) {
+      var btn = tools[i];
+      var active = btn.getAttribute('data-rbg-tool') === rbgEd.tool;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    }
+
+    var desc = rbgEdEl('rbg-ed-tool-desc');
+    if (desc) {
+      if (rbgEd.tool === 'restore') {
+        desc.textContent = 'Usap pada bagian yang terpotong (seperti rok atau rambut) untuk mengembalikan dari foto asli.';
+      } else if (rbgEd.tool === 'erase') {
+        desc.textContent = 'Usap pada sisa latar belakang atau bintik yang masih menempel untuk menghapusnya.';
+      } else {
+        desc.textContent = 'Seret kanvas untuk menggeser gambar saat di-zoom. Anda juga bisa menahan tombol Spasi.';
+      }
+    }
+
+    var stage = rbgEdEl('rbg-ed-stage');
+    if (stage) {
+      stage.setAttribute('data-backdrop', rbgEd.backdrop);
+      var showPan = rbgEd.tool === 'pan' || rbgEd.spaceHeld || rbgEd.compareOriginal;
+      stage.classList.toggle('is-pan-cursor', showPan);
+      stage.classList.toggle('is-panning', rbgEd.isPanning);
+    }
+
+    var bBtns = document.querySelectorAll('#rbg-editor-dialog [data-rbg-backdrop]');
+    for (var j = 0; j < bBtns.length; j++) {
+      var bb = bBtns[j];
+      bb.classList.toggle('is-active', bb.getAttribute('data-rbg-backdrop') === rbgEd.backdrop);
+    }
+
+    var cmp = rbgEdEl('rbg-ed-compare');
+    if (cmp) {
+      cmp.classList.toggle('is-active', rbgEd.compareOriginal);
+      cmp.setAttribute('aria-pressed', rbgEd.compareOriginal ? 'true' : 'false');
+      cmp.textContent = rbgEd.compareOriginal ? 'Kembali ke Hasil' : 'Lihat Foto Asli';
+    }
+
+    var sizeVal = rbgEdEl('rbg-ed-size-val');
+    if (sizeVal) sizeVal.textContent = rbgEd.brushSize + 'px';
+    var sizeInp = rbgEdEl('rbg-ed-brush-size');
+    if (sizeInp && String(sizeInp.value) !== String(rbgEd.brushSize)) sizeInp.value = String(rbgEd.brushSize);
+
+    var softVal = rbgEdEl('rbg-ed-soft-val');
+    if (softVal) softVal.textContent = Math.round(rbgEd.softness * 100) + '%';
+
+    var meta = rbgEdEl('rbg-ed-meta');
+    if (meta && rbgEd.width && rbgEd.height && rbgEd.math && rbgEd.mask) {
+      var pct = rbgEd.math.computeKeptPercent(rbgEd.mask);
+      meta.textContent = rbgEd.width + ' × ' + rbgEd.height + ' px · Subjek ' + pct + '%' + (rbgEd.isDirty ? ' · Belum disimpan' : '');
+    }
+  }
+
+  function rbgEdUpdateCursorVisual(clientX, clientY, visible) {
+    var cursor = rbgEdEl('rbg-ed-cursor');
+    var stage = rbgEdEl('rbg-ed-stage');
+    if (!cursor || !stage) return;
+    var show = visible && !rbgEd.spaceHeld && rbgEd.tool !== 'pan' && !rbgEd.compareOriginal && !rbgEd.isPanning;
+    if (!show) {
+      cursor.hidden = true;
+      return;
+    }
+    var rect = stage.getBoundingClientRect();
+    var lx = clientX - rect.left;
+    var ly = clientY - rect.top;
+    var dia = Math.max(6, Math.round(rbgEd.brushSize * rbgEd.zoom));
+    cursor.hidden = false;
+    cursor.classList.toggle('is-erase', rbgEd.tool === 'erase');
+    cursor.style.width = dia + 'px';
+    cursor.style.height = dia + 'px';
+    cursor.style.transform = 'translate(' + lx + 'px, ' + ly + 'px) translate(-50%, -50%)';
+  }
+
+  function rbgEdFitView() {
+    var stage = rbgEdEl('rbg-ed-stage');
+    if (!stage || !rbgEd.math || !rbgEd.width || !rbgEd.height) return;
+    var rect = stage.getBoundingClientRect();
+    var isNarrow = window.innerWidth <= 860;
+    var bottomPad = isNarrow ? 50 : 54;
+    var availH = Math.max(80, rect.height - bottomPad);
+    rbgEd.zoom = rbgEd.math.computeFitZoom(rbgEd.width, rbgEd.height, rect.width, availH, isNarrow ? 16 : 24);
+    rbgEd.panX = 0;
+    rbgEd.panY = -Math.round(bottomPad * 0.34);
+    rbgEdScheduleDraw();
+  }
+
+  function rbgEdApplyZoomFactor(factor, clientX, clientY) {
+    var stage = rbgEdEl('rbg-ed-stage');
+    if (!stage || !rbgEd.math) return;
+    var rect = stage.getBoundingClientRect();
+    var lx = (typeof clientX === 'number') ? (clientX - rect.left) : rect.width * 0.5;
+    var ly = (typeof clientY === 'number') ? (clientY - rect.top) : rect.height * 0.5;
+    var oldZoom = rbgEd.zoom;
+    var nextZoom = rbgEd.math.clamp(oldZoom * factor, 0.08, 8);
+    var nextPan = rbgEd.math.zoomAroundPoint(lx, ly, rect.width, rect.height, oldZoom, nextZoom, rbgEd.panX, rbgEd.panY);
+    rbgEd.zoom = nextZoom;
+    rbgEd.panX = nextPan.panX;
+    rbgEd.panY = nextPan.panY;
+    rbgEdScheduleDraw();
+    if (typeof clientX === 'number') rbgEdUpdateCursorVisual(clientX, clientY, true);
+  }
+
+  function rbgEdPushHistory(beforePatch, afterPatch) {
+    rbgEd.undoStack.push({ before: beforePatch, after: afterPatch });
+    if (rbgEd.undoStack.length > rbgEd.maxHistory) {
+      rbgEd.undoStack.shift();
+    }
+    rbgEd.redoStack = [];
+    rbgEd.isDirty = true;
+    rbgEdSyncControls();
+  }
+
+  function rbgEdUndo() {
+    if (!rbgEd.undoStack.length || !rbgEd.math || !rbgEd.mask) return;
+    var item = rbgEd.undoStack.pop();
+    rbgEd.math.applyMaskPatch(rbgEd.mask, rbgEd.width, item.before);
+    rbgEd.redoStack.push(item);
+    rbgEdUpdateCompRegion(item.before.x0, item.before.y0, item.before.x0 + item.before.w - 1, item.before.y0 + item.before.h - 1);
+    rbgEd.isDirty = true;
+    rbgEdSyncControls();
+    rbgEdScheduleDraw();
+  }
+
+  function rbgEdRedo() {
+    if (!rbgEd.redoStack.length || !rbgEd.math || !rbgEd.mask) return;
+    var item = rbgEd.redoStack.pop();
+    rbgEd.math.applyMaskPatch(rbgEd.mask, rbgEd.width, item.after);
+    rbgEd.undoStack.push(item);
+    rbgEdUpdateCompRegion(item.after.x0, item.after.y0, item.after.x0 + item.after.w - 1, item.after.y0 + item.after.h - 1);
+    rbgEd.isDirty = true;
+    rbgEdSyncControls();
+    rbgEdScheduleDraw();
+  }
+
+  function rbgEdResetToAi() {
+    if (!rbgEd.mask || !rbgEd.initialMask || !rbgEd.math) return;
+    var changed = false;
+    for (var i = 0; i < rbgEd.mask.length; i++) {
+      if (rbgEd.mask[i] !== rbgEd.initialMask[i]) { changed = true; break; }
+    }
+    if (!changed) {
+      showToast('Masker sudah sama dengan potongan AI awal.', 'info');
+      return;
+    }
+    var fullBounds = { x0: 0, y0: 0, x1: rbgEd.width - 1, y1: rbgEd.height - 1 };
+    var beforePatch = rbgEd.math.captureMaskPatch(rbgEd.mask, rbgEd.width, fullBounds);
+    rbgEd.mask.set(rbgEd.initialMask);
+    var afterPatch = rbgEd.math.captureMaskPatch(rbgEd.mask, rbgEd.width, fullBounds);
+    rbgEdUpdateCompRegion(0, 0, rbgEd.width - 1, rbgEd.height - 1);
+    rbgEdPushHistory(beforePatch, afterPatch);
+    rbgEdScheduleDraw();
+    showToast('Dikembalikan ke potongan AI awal (bisa Undo).', 'success');
+  }
+
+  function rbgEdFinishStroke() {
+    if (!rbgEd.isDrawing) return;
+    rbgEd.isDrawing = false;
+    rbgEd.lastImgPt = null;
+    if (rbgEd.strokeDirtyBounds && rbgEd.strokePrevMask && rbgEd.math) {
+      var b = rbgEd.strokeDirtyBounds;
+      var beforePatch = rbgEd.math.captureMaskPatch(rbgEd.strokePrevMask, rbgEd.width, b);
+      var afterPatch = rbgEd.math.captureMaskPatch(rbgEd.mask, rbgEd.width, b);
+      rbgEdPushHistory(beforePatch, afterPatch);
+    }
+    rbgEd.strokeDirtyBounds = null;
+    rbgEd.strokePrevMask = null;
+  }
+
+  function rbgEdApplyBrushAt(imgX, imgY, isStart) {
+    if (!rbgEd.math || !rbgEd.mask) return;
+    if (!Number.isFinite(imgX) || !Number.isFinite(imgY)) return;
+    var safeBrush = rbgEd.math.clamp(Number(rbgEd.brushSize) || 42, 4, 180);
+    var safeSoft = rbgEd.math.clamp(Number(rbgEd.softness) || 0, 0, 1);
+    var radius = Math.max(1.5, safeBrush * 0.5);
+    var pts = (isStart || !rbgEd.lastImgPt)
+      ? [{ x: imgX, y: imgY }]
+      : rbgEd.math.interpolateStrokePoints(rbgEd.lastImgPt, { x: imgX, y: imgY }, radius, false);
+    rbgEd.lastImgPt = { x: imgX, y: imgY };
+
+    var batchBounds = null;
+    for (var i = 0; i < pts.length; i++) {
+      var hit = rbgEd.math.applyBrushStampToMask(
+        rbgEd.mask,
+        rbgEd.width,
+        rbgEd.height,
+        pts[i].x,
+        pts[i].y,
+        radius,
+        rbgEd.tool === 'erase' ? 'erase' : 'restore',
+        safeSoft,
+        1.0
+      );
+      batchBounds = rbgEd.math.unionBounds(batchBounds, hit);
+    }
+
+    if (batchBounds) {
+      rbgEd.strokeDirtyBounds = rbgEd.math.unionBounds(rbgEd.strokeDirtyBounds, batchBounds);
+      rbgEdUpdateCompRegion(batchBounds.x0, batchBounds.y0, batchBounds.x1, batchBounds.y1);
+      rbgEdScheduleDraw();
+    }
+  }
+
+  function rbgEdOnKeyDown(e) {
+    var dlg = rbgEdEl('rbg-editor-dialog');
+    if (!dlg || !dlg.open) return;
+    var tag = e.target && e.target.tagName ? e.target.tagName.toLowerCase() : '';
+    if (tag === 'input' || tag === 'select' || tag === 'textarea') return;
+
+    var key = (e.key || '').toLowerCase();
+    if ((e.ctrlKey || e.metaKey) && key === 'z') {
+      e.preventDefault();
+      if (e.shiftKey) rbgEdRedo();
+      else rbgEdUndo();
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && key === 'y') {
+      e.preventDefault();
+      rbgEdRedo();
+      return;
+    }
+    if (key === ' ') {
+      e.preventDefault();
+      if (!rbgEd.spaceHeld) {
+        rbgEd.spaceHeld = true;
+        rbgEdSyncControls();
+        rbgEdUpdateCursorVisual(0, 0, false);
+      }
+      return;
+    }
+    if (key === 'r' || key === 'b') {
+      rbgEd.tool = 'restore';
+      rbgEd.compareOriginal = false;
+      rbgEdSyncControls();
+      rbgEdScheduleDraw();
+    } else if (key === 'e') {
+      rbgEd.tool = 'erase';
+      rbgEd.compareOriginal = false;
+      rbgEdSyncControls();
+      rbgEdScheduleDraw();
+    } else if (key === 'h') {
+      rbgEd.tool = 'pan';
+      rbgEdSyncControls();
+    } else if (key === '[') {
+      rbgEd.brushSize = Math.max(4, rbgEd.brushSize - (rbgEd.brushSize > 30 ? 8 : 4));
+      rbgEdSyncControls();
+    } else if (key === ']') {
+      rbgEd.brushSize = Math.min(180, rbgEd.brushSize + (rbgEd.brushSize >= 30 ? 8 : 4));
+      rbgEdSyncControls();
+    } else if (key === '0') {
+      rbgEdFitView();
+    }
+  }
+
+  function rbgEdOnKeyUp(e) {
+    if ((e.key || '').toLowerCase() === ' ' && rbgEd.spaceHeld) {
+      rbgEd.spaceHeld = false;
+      rbgEdSyncControls();
+    }
+  }
+
+  function rbgEdSaveAndClose() {
+    if (rbgEd.isSaving || !rbgEd.result || !rbgEd.origRgba || !rbgEd.mask) return;
+    rbgEdFinishStroke();
+    rbgEd.isSaving = true;
+    var saveBtn = rbgEdEl('rbg-ed-save');
+    if (saveBtn) {
+      saveBtn.disabled = true;
+      saveBtn.textContent = 'Menyimpan…';
+    }
+
+    var bgSel = rbgEdEl('rbg-ed-export-bg');
+    var bgColorInp = rbgEdEl('rbg-ed-export-color');
+    var bgChoice = bgSel ? bgSel.value : 'transparent';
+    var chosenBg = bgChoice === 'custom' ? (bgColorInp ? bgColorInp.value : '#6553e8') : bgChoice;
+    var solidRgb = chosenBg !== 'transparent' ? rbgEdParseHex(chosenBg) : null;
+    if (chosenBg !== 'transparent' && !solidRgb) {
+      chosenBg = 'transparent';
+    }
+
+    var targetResult = rbgEd.result;
+    var targetMime = (targetResult.outputFormat === 'webp') ? 'image/webp' : 'image/png';
+    var savedMask = new Uint8Array(rbgEd.mask);
+    var w = rbgEd.width;
+    var h = rbgEd.height;
+    var outCanvas = document.createElement('canvas');
+    outCanvas.width = w;
+    outCanvas.height = h;
+    var outCtx = outCanvas.getContext('2d');
+    var outImg = outCtx.createImageData(w, h);
+    var dst = outImg.data;
+    var src = rbgEd.origRgba;
+
+    for (var i = 0; i < w * h; i++) {
+      var p4 = i * 4;
+      var aByte = savedMask[i];
+      if (solidRgb) {
+        var a = aByte / 255;
+        var inv = 1 - a;
+        dst[p4] = Math.round(src[p4] * a + solidRgb[0] * inv);
+        dst[p4 + 1] = Math.round(src[p4 + 1] * a + solidRgb[1] * inv);
+        dst[p4 + 2] = Math.round(src[p4 + 2] * a + solidRgb[2] * inv);
+        dst[p4 + 3] = 255;
+      } else {
+        dst[p4] = aByte > 1 ? src[p4] : 0;
+        dst[p4 + 1] = aByte > 1 ? src[p4 + 1] : 0;
+        dst[p4 + 2] = aByte > 1 ? src[p4 + 2] : 0;
+        dst[p4 + 3] = aByte;
+      }
+    }
+    outCtx.putImageData(outImg, 0, 0);
+
+    outCanvas.toBlob(function (blob) {
+      rbgEd.isSaving = false;
+      outCanvas.width = 0;
+      outCanvas.height = 0;
+      if (saveBtn) {
+        saveBtn.disabled = false;
+        saveBtn.textContent = 'Simpan Perubahan';
+      }
+      if (!blob) {
+        showToast('Gagal menyimpan gambar hasil edit.', 'error');
+        return;
+      }
+      if (targetResult.previewUrl) {
+        try { URL.revokeObjectURL(targetResult.previewUrl); } catch (e) {}
+      }
+      targetResult.blob = blob;
+      targetResult.previewUrl = URL.createObjectURL(blob);
+      targetResult.alphaBytes = savedMask;
+      targetResult.bgColor = chosenBg;
+      targetResult.isTransparentCutout = !solidRgb;
+      targetResult.editRevision = (targetResult.editRevision || 0) + 1;
+      targetResult.shareUrl = '';
+      targetResult.shareLinkData = null;
+      targetResult.driveSaved = null;
+      var baseNote = String(targetResult.note || 'Hapus Latar').replace(/\s*·\s*Diedit manual$/i, '').replace(/\s*·\s*Latar\s+#?[0-9a-fA-F]+/i, '').replace(/\s*·\s*Transparan PNG/i, '');
+      targetResult.note = baseNote + (solidRgb ? (' · Latar ' + chosenBg) : ' · Transparan PNG') + ' · Diedit manual';
+
+      renderResults();
+      var dlg = rbgEdEl('rbg-editor-dialog');
+      if (dlg && dlg.open && rbgEd.result === targetResult) dlg.close();
+      showToast('Perubahan manual berhasil disimpan.', 'success');
+    }, targetMime, 1.0);
+  }
+
+  function rbgEdCloseDialog() {
+    rbgEdFinishStroke();
+    rbgEd.spaceHeld = false;
+    rbgEd.isPanning = false;
+    rbgEd.activePointers.clear();
+    var dlg = rbgEdEl('rbg-editor-dialog');
+    if (dlg && dlg.open) dlg.close();
+  }
+
+  function wireRbgEditorEvents() {
+    if (rbgEd.wired) return;
+    rbgEd.wired = true;
+
+    var dlg = rbgEdEl('rbg-editor-dialog');
+    var stage = rbgEdEl('rbg-ed-stage');
+    if (!dlg || !stage) return;
+
+    rbgEdEl('rbg-ed-close').addEventListener('click', rbgEdCloseDialog);
+    rbgEdEl('rbg-ed-cancel').addEventListener('click', rbgEdCloseDialog);
+    rbgEdEl('rbg-ed-save').addEventListener('click', rbgEdSaveAndClose);
+    rbgEdEl('rbg-ed-undo').addEventListener('click', rbgEdUndo);
+    rbgEdEl('rbg-ed-redo').addEventListener('click', rbgEdRedo);
+    rbgEdEl('rbg-ed-reset').addEventListener('click', rbgEdResetToAi);
+    rbgEdEl('rbg-ed-zoom-in').addEventListener('click', function () { rbgEdApplyZoomFactor(1.25); });
+    rbgEdEl('rbg-ed-zoom-out').addEventListener('click', function () { rbgEdApplyZoomFactor(0.8); });
+    rbgEdEl('rbg-ed-zoom-fit').addEventListener('click', rbgEdFitView);
+
+    var tools = dlg.querySelectorAll('[data-rbg-tool]');
+    for (var i = 0; i < tools.length; i++) {
+      tools[i].addEventListener('click', function () {
+        rbgEd.tool = this.getAttribute('data-rbg-tool') || 'restore';
+        if (rbgEd.tool !== 'pan') rbgEd.compareOriginal = false;
+        rbgEdSyncControls();
+        rbgEdScheduleDraw();
+      });
+    }
+
+    var bBtns = dlg.querySelectorAll('[data-rbg-backdrop]');
+    for (var j = 0; j < bBtns.length; j++) {
+      bBtns[j].addEventListener('click', function () {
+        rbgEd.backdrop = this.getAttribute('data-rbg-backdrop') || 'checker';
+        rbgEd.compareOriginal = false;
+        rbgEdUpdateCompRegion(0, 0, rbgEd.width - 1, rbgEd.height - 1);
+        rbgEdSyncControls();
+        rbgEdScheduleDraw();
+      });
+    }
+
+    rbgEdEl('rbg-ed-compare').addEventListener('click', function () {
+      rbgEd.compareOriginal = !rbgEd.compareOriginal;
+      rbgEdSyncControls();
+      rbgEdScheduleDraw();
+    });
+
+    rbgEdEl('rbg-ed-brush-size').addEventListener('input', function () {
+      var parsed = parseInt(this.value, 10);
+      rbgEd.brushSize = Number.isFinite(parsed) ? Math.max(4, Math.min(180, parsed)) : 42;
+      rbgEdSyncControls();
+    });
+
+    rbgEdEl('rbg-ed-softness').addEventListener('input', function () {
+      var parsed = parseInt(this.value, 10);
+      rbgEd.softness = Number.isFinite(parsed) ? Math.max(0, Math.min(100, parsed)) / 100 : 0.25;
+      rbgEdSyncControls();
+    });
+
+    var exportSel = rbgEdEl('rbg-ed-export-bg');
+    var exportColor = rbgEdEl('rbg-ed-export-color');
+    exportSel.addEventListener('change', function () {
+      exportColor.hidden = this.value !== 'custom';
+    });
+
+    stage.addEventListener('wheel', function (e) {
+      e.preventDefault();
+      var factor = e.deltaY < 0 ? 1.14 : 0.88;
+      rbgEdApplyZoomFactor(factor, e.clientX, e.clientY);
+    }, { passive: false });
+
+    stage.addEventListener('pointerdown', function (e) {
+      if (e.target && e.target.closest && e.target.closest('.rbg-editor-zoombar')) return;
+      if (!rbgEd.math || !rbgEd.mask) return;
+      stage.setPointerCapture(e.pointerId);
+      rbgEd.activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+      if (rbgEd.activePointers.size === 2) {
+        rbgEdFinishStroke();
+        var pts = Array.from(rbgEd.activePointers.values());
+        rbgEd.pinchStartDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) || 1;
+        rbgEd.pinchStartZoom = rbgEd.zoom;
+        rbgEd.pinchMidX = (pts[0].x + pts[1].x) * 0.5;
+        rbgEd.pinchMidY = (pts[0].y + pts[1].y) * 0.5;
+        rbgEd.panOrigX = rbgEd.panX;
+        rbgEd.panOrigY = rbgEd.panY;
+        return;
+      }
+
+      if (rbgEd.tool === 'pan' || rbgEd.spaceHeld || rbgEd.compareOriginal || e.button === 1 || e.button === 2) {
+        rbgEd.isPanning = true;
+        rbgEd.panStartX = e.clientX;
+        rbgEd.panStartY = e.clientY;
+        rbgEd.panOrigX = rbgEd.panX;
+        rbgEd.panOrigY = rbgEd.panY;
+        rbgEdSyncControls();
+        rbgEdUpdateCursorVisual(e.clientX, e.clientY, false);
+        return;
+      }
+
+      var rect = stage.getBoundingClientRect();
+      var imgPt = rbgEd.math.stageToImagePoint(
+        e.clientX - rect.left,
+        e.clientY - rect.top,
+        rect.width,
+        rect.height,
+        rbgEd.width,
+        rbgEd.height,
+        rbgEd.zoom,
+        rbgEd.panX,
+        rbgEd.panY
+      );
+      rbgEd.isDrawing = true;
+      rbgEd.strokePrevMask = new Uint8ClampedArray(rbgEd.mask);
+      rbgEd.strokeDirtyBounds = null;
+      rbgEdApplyBrushAt(imgPt.x, imgPt.y, true);
+      rbgEdUpdateCursorVisual(e.clientX, e.clientY, true);
+    });
+
+    stage.addEventListener('pointermove', function (e) {
+      if (rbgEd.activePointers.has(e.pointerId)) {
+        rbgEd.activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      }
+      if (rbgEd.activePointers.size === 2 && rbgEd.math) {
+        var pts = Array.from(rbgEd.activePointers.values());
+        var dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) || 1;
+        var midX = (pts[0].x + pts[1].x) * 0.5;
+        var midY = (pts[0].y + pts[1].y) * 0.5;
+        rbgEd.zoom = rbgEd.math.clamp(rbgEd.pinchStartZoom * (dist / rbgEd.pinchStartDist), 0.08, 8);
+        rbgEd.panX = rbgEd.panOrigX + (midX - rbgEd.pinchMidX);
+        rbgEd.panY = rbgEd.panOrigY + (midY - rbgEd.pinchMidY);
+        rbgEdScheduleDraw();
+        return;
+      }
+
+      if (rbgEd.isPanning) {
+        rbgEd.panX = rbgEd.panOrigX + (e.clientX - rbgEd.panStartX);
+        rbgEd.panY = rbgEd.panOrigY + (e.clientY - rbgEd.panStartY);
+        rbgEdScheduleDraw();
+        return;
+      }
+
+      rbgEdUpdateCursorVisual(e.clientX, e.clientY, e.pointerType === 'mouse');
+
+      if (rbgEd.isDrawing && rbgEd.math) {
+        var rect = stage.getBoundingClientRect();
+        var imgPt = rbgEd.math.stageToImagePoint(
+          e.clientX - rect.left,
+          e.clientY - rect.top,
+          rect.width,
+          rect.height,
+          rbgEd.width,
+          rbgEd.height,
+          rbgEd.zoom,
+          rbgEd.panX,
+          rbgEd.panY
+        );
+        rbgEdApplyBrushAt(imgPt.x, imgPt.y, false);
+      }
+    });
+
+    var endPointer = function (e) {
+      rbgEd.activePointers.delete(e.pointerId);
+      if (rbgEd.isPanning) {
+        rbgEd.isPanning = false;
+        rbgEdSyncControls();
+      }
+      rbgEdFinishStroke();
+    };
+    stage.addEventListener('pointerup', endPointer);
+    stage.addEventListener('pointercancel', endPointer);
+    stage.addEventListener('pointerleave', function () {
+      rbgEdUpdateCursorVisual(0, 0, false);
+    });
+    stage.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+
+    dlg.addEventListener('close', function () {
+      window.removeEventListener('keydown', rbgEdOnKeyDown);
+      window.removeEventListener('keyup', rbgEdOnKeyUp);
+      window.removeEventListener('resize', rbgEdScheduleDraw);
+      if (rbgEd.rafId) {
+        cancelAnimationFrame(rbgEd.rafId);
+        rbgEd.rafId = 0;
+      }
+      rbgEd.spaceHeld = false;
+      rbgEd.isDrawing = false;
+      rbgEd.isPanning = false;
+      rbgEd.activePointers.clear();
+      rbgEd.undoStack = [];
+      rbgEd.redoStack = [];
+      rbgEd.strokePrevMask = null;
+      rbgEd.strokeDirtyBounds = null;
+      rbgEd.origRgba = null;
+      rbgEd.mask = null;
+      rbgEd.initialMask = null;
+      rbgEd.compImageData = null;
+      if (rbgEd.origCanvas) { rbgEd.origCanvas.width = 0; rbgEd.origCanvas.height = 0; rbgEd.origCanvas = null; }
+      if (rbgEd.compCanvas) { rbgEd.compCanvas.width = 0; rbgEd.compCanvas.height = 0; rbgEd.compCanvas = null; rbgEd.compCtx = null; }
+      rbgEd.result = null;
+    });
+  }
+
+  async function openRbgCutoutEditor(result) {
+    var dlg = rbgEdEl('rbg-editor-dialog');
+    var loading = rbgEdEl('rbg-ed-loading');
+    if (!dlg) {
+      showToast('Dialog editor manual belum tersedia di halaman ini.', 'error');
+      return;
+    }
+
+    wireRbgEditorEvents();
+    rbgEd.result = result;
+    rbgEd.undoStack = [];
+    rbgEd.redoStack = [];
+    rbgEd.isDirty = false;
+    rbgEd.compareOriginal = false;
+    rbgEd.tool = 'restore';
+    rbgEd.backdrop = 'checker';
+
+    var subtitle = rbgEdEl('rbg-editor-subtitle');
+    if (subtitle) subtitle.textContent = (result.sourceName || result.filename) + ' — usap untuk pulihkan atau hapus bagian yang kurang rapi';
+
+    var exportSel = rbgEdEl('rbg-ed-export-bg');
+    var exportColor = rbgEdEl('rbg-ed-export-color');
+    if (exportSel && exportColor) {
+      var bg = result.bgColor || 'transparent';
+      if (bg === 'transparent' || bg === '#ffffff' || bg === '#000000') {
+        exportSel.value = bg;
+        exportColor.hidden = true;
+      } else {
+        exportSel.value = 'custom';
+        exportColor.value = bg;
+        exportColor.hidden = false;
+      }
+    }
+
+    if (loading) loading.hidden = false;
+    if (!dlg.open) dlg.showModal();
+    window.addEventListener('keydown', rbgEdOnKeyDown);
+    window.addEventListener('keyup', rbgEdOnKeyUp);
+    window.addEventListener('resize', rbgEdScheduleDraw);
+
+    try {
+      var mathMod = await loadRbgEditorMath();
+      rbgEd.math = mathMod;
+
+      var cutBitmap = await createImageBitmap(result.blob, { imageOrientation: 'from-image' });
+      var w = cutBitmap.width;
+      var h = cutBitmap.height;
+      if (!w || !h || w * h > 16000000) {
+        try { cutBitmap.close(); } catch (e) {}
+        throw new Error('Resolusi gambar terlalu besar untuk editor manual (maksimal 16 MP).');
+      }
+      rbgEd.width = w;
+      rbgEd.height = h;
+      rbgEd.maxHistory = (w * h > 3500000) ? 14 : 28;
+
+      // Read original photo aligned to exact cutout dimensions
+      var origCanvas = document.createElement('canvas');
+      origCanvas.width = w;
+      origCanvas.height = h;
+      var origCtx = origCanvas.getContext('2d', { willReadFrequently: true });
+      if (result.originalFile) {
+        var origBitmap = await createImageBitmap(result.originalFile, { imageOrientation: 'from-image' });
+        origCtx.imageSmoothingEnabled = true;
+        origCtx.imageSmoothingQuality = 'high';
+        origCtx.drawImage(origBitmap, 0, 0, w, h);
+        origBitmap.close();
+      } else {
+        origCtx.drawImage(cutBitmap, 0, 0, w, h);
+      }
+      var origData = origCtx.getImageData(0, 0, w, h);
+      rbgEd.origRgba = new Uint8ClampedArray(origData.data);
+      rbgEd.origCanvas = origCanvas;
+
+      // Obtain exact single-channel alpha mask
+      var mask = new Uint8ClampedArray(w * h);
+      if (result.alphaBytes && result.alphaBytes.length === w * h) {
+        mask.set(result.alphaBytes);
+      } else {
+        var tmpCanvas = document.createElement('canvas');
+        tmpCanvas.width = w;
+        tmpCanvas.height = h;
+        var tmpCtx = tmpCanvas.getContext('2d', { willReadFrequently: true });
+        tmpCtx.drawImage(cutBitmap, 0, 0, w, h);
+        var cutPx = tmpCtx.getImageData(0, 0, w, h).data;
+        for (var i = 0; i < w * h; i++) {
+          mask[i] = cutPx[i * 4 + 3];
+        }
+      }
+      cutBitmap.close();
+
+      rbgEd.mask = mask;
+      if (!result.initialAlphaBytes || result.initialAlphaBytes.length !== w * h) {
+        result.initialAlphaBytes = new Uint8Array(mask);
+      }
+      rbgEd.initialMask = new Uint8ClampedArray(result.initialAlphaBytes);
+
+      // Prepare live composite buffer
+      var compCanvas = document.createElement('canvas');
+      compCanvas.width = w;
+      compCanvas.height = h;
+      var compCtx = compCanvas.getContext('2d');
+      rbgEd.compCanvas = compCanvas;
+      rbgEd.compCtx = compCtx;
+      rbgEd.compImageData = compCtx.createImageData(w, h);
+      rbgEdUpdateCompRegion(0, 0, w - 1, h - 1);
+
+      // Default brush size proportional to photo dimension
+      rbgEd.brushSize = Math.round(mathMod.clamp(Math.min(w, h) * 0.045, 16, 84));
+      rbgEdSyncControls();
+      rbgEdFitView();
+      var restoreBtn = rbgEdEl('rbg-ed-tool-restore');
+      if (restoreBtn && typeof restoreBtn.focus === 'function') {
+        try { restoreBtn.focus({ preventScroll: true }); } catch (e) {}
+      }
+    } catch (err) {
+      showToast('Gagal membuka editor manual: ' + (err && err.message ? err.message : 'Coba lagi.'), 'error');
+      rbgEdCloseDialog();
+    } finally {
+      if (loading) loading.hidden = true;
+    }
   }
 
 })();
