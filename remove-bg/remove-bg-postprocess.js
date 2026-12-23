@@ -1,4 +1,3 @@
-
 export function clamp(v, min, max) {
   return v < min ? min : v > max ? max : v;
 }
@@ -138,21 +137,23 @@ export function guidedFilter(guide, mask, width, height, radius, eps) {
   for (let i = 0; i < n; i++) prod[i] = guide[i] * guide[i];
   const corrII = boxFilter(prod, width, height, r, tmp);
 
-  const a = prod; // reuse buffer
-  const b = corrII; // reuse buffer
+  // Reuse buffers in-place to minimize peak memory on mobile devices
+  const a = corrIP;
+  const b = corrII;
   for (let i = 0; i < n; i++) {
-    const varI = Math.max(0, corrII[i] - meanI[i] * meanI[i]);
-    const covIP = corrIP[i] - meanI[i] * meanP[i];
+    const mi = meanI[i];
+    const mp = meanP[i];
+    const varI = Math.max(0, corrII[i] - mi * mi);
+    const covIP = corrIP[i] - mi * mp;
     const ai = covIP / (varI + eps);
-    const bi = meanP[i] - ai * meanI[i];
     a[i] = ai;
-    b[i] = bi;
+    b[i] = mp - ai * mi;
   }
 
-  const meanA = boxFilter(a, width, height, r, tmp);
-  const meanB = boxFilter(b, width, height, r, tmp);
+  const meanA = boxFilter(a, width, height, r, tmp, meanI);
+  const meanB = boxFilter(b, width, height, r, tmp, meanP);
 
-  const out = new Float32Array(n);
+  const out = prod;
   for (let i = 0; i < n; i++) {
     out[i] = clamp(meanA[i] * guide[i] + meanB[i], 0, 1);
   }
@@ -245,7 +246,6 @@ export function filterConnectedComponents(mask, width, height, opts = {}) {
   if (maxFgSize > 0 && maxHoleRatio > 0) {
     const maxHoleArea = Math.max(8, Math.round(maxFgSize * maxHoleRatio));
     const bgVisited = new Uint8Array(n);
-    const holePixels = [];
 
     for (let i = 0; i < n; i++) {
       if (out[i] >= fgThreshold || bgVisited[i]) continue;
@@ -293,15 +293,12 @@ export function filterConnectedComponents(mask, width, height, opts = {}) {
       }
 
       if (!touchesBorder && tail <= maxHoleArea) {
+        // Fill directly from queue without allocating an extra JS array of pixel indices
         for (let k = 0; k < tail; k++) {
-          holePixels.push(queue[k]);
+          const p = queue[k];
+          if (out[p] < 0.96) out[p] = 0.96;
         }
       }
-    }
-
-    for (let k = 0; k < holePixels.length; k++) {
-      const p = holePixels[k];
-      out[p] = Math.max(out[p], 0.96);
     }
   }
 
@@ -354,6 +351,14 @@ export function morphClose3x3(mask, width, height) {
   return out;
 }
 
+/**
+ * Apply soft smoothstep contrast remapping to clear background haze while preserving
+ * natural anti-aliased hair and fabric edges.
+ * @param {Float32Array} mask
+ * @param {number} low - values below become 0
+ * @param {number} high - values above become 1
+ * @returns {Float32Array}
+ */
 export function applySmoothstepRemap(mask, low, high) {
   const out = new Float32Array(mask.length);
   for (let i = 0; i < mask.length; i++) {
@@ -368,11 +373,11 @@ export function decontaminateEdges(rgba, alpha, width, height, opts = {}) {
   const strength = opts.strength ?? 0.88;
   const passes = Math.max(1, Math.min(8, opts.passes ?? 4));
 
-  // Track known reliable foreground pixels
+  // Track known reliable foreground pixels using Uint8Array (4x less RAM than Float32Array)
   const known = new Uint8Array(n);
-  const fr = new Float32Array(n);
-  const fg = new Float32Array(n);
-  const fb = new Float32Array(n);
+  const fr = new Uint8Array(n);
+  const fg = new Uint8Array(n);
+  const fb = new Uint8Array(n);
 
   for (let i = 0; i < n; i++) {
     const a = alpha[i];
@@ -387,9 +392,9 @@ export function decontaminateEdges(rgba, alpha, width, height, opts = {}) {
 
   // Multi-pass fast neighborhood propagation of pure foreground color outward across edge band
   const nextKnown = new Uint8Array(n);
-  const nextR = new Float32Array(n);
-  const nextG = new Float32Array(n);
-  const nextB = new Float32Array(n);
+  const nextR = new Uint8Array(n);
+  const nextG = new Uint8Array(n);
+  const nextB = new Uint8Array(n);
 
   for (let pass = 0; pass < passes; pass++) {
     let updated = 0;
@@ -420,9 +425,9 @@ export function decontaminateEdges(rgba, alpha, width, height, opts = {}) {
         }
         if (weightSum > 0) {
           nextKnown[i] = 1;
-          nextR[i] = sumR / weightSum;
-          nextG[i] = sumG / weightSum;
-          nextB[i] = sumB / weightSum;
+          nextR[i] = Math.round(sumR / weightSum);
+          nextG[i] = Math.round(sumG / weightSum);
+          nextB[i] = Math.round(sumB / weightSum);
           updated++;
         } else {
           nextKnown[i] = 0;
@@ -489,8 +494,8 @@ export function refineAndCompositeMask(srcRgba, imgW, imgH, rawMask, maskW, mask
     });
   }
 
-  // 4. Thin morphological closing on very crisp mode to seal 1px dark shirt/hair pinholes
-  if (useSpeckles && Math.max(imgW, imgH) <= 2200) {
+  // 4. Thin morphological closing on moderate-size images to seal 1px dark shirt/hair pinholes
+  if (useSpeckles && Math.max(imgW, imgH) <= 2000) {
     alpha = morphClose3x3(alpha, imgW, imgH);
   }
 
