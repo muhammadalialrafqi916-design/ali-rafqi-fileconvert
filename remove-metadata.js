@@ -1,11 +1,3 @@
-/**
- * Standalone Metadata Remover for AliDev File Studio (100% client-side, zero uploads).
- * Losslessly strips hidden privacy metadata (EXIF/GPS, XMP, IPTC, author/dates,
- * ID3/INFO tags, MP4/MOV udta/meta/XMP) without re-encoding media or shifting
- * video chunk offsets.
- *
- * Works in both browsers (window.AliDevRemoveMetadata) and Node.js (module.exports).
- */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) {
     module.exports = factory();
@@ -123,7 +115,7 @@
       bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47 &&
       bytes[4] === 0x0d && bytes[5] === 0x0a && bytes[6] === 0x1a && bytes[7] === 0x0a
     ) return 'png';
-    // RIFF container (WebP / WAV)
+ 
     if (bytes.length >= 12 && readAscii(bytes, 0, 4) === 'RIFF') {
       var form = readAscii(bytes, 8, 4);
       if (form === 'WEBP') return 'webp';
@@ -131,7 +123,7 @@
     }
     // PDF
     if (bytes.length >= 5 && readAscii(bytes, 0, 5) === '%PDF-') return 'pdf';
-    // ISO BMFF (MP4 / MOV)
+ 
     if (bytes.length >= 12 && readAscii(bytes, 4, 4) === 'ftyp') {
       var brand = readAscii(bytes, 8, 4).toLowerCase();
       if (brand === 'heic' || brand === 'heix' || brand === 'hevc' || brand === 'mif1' || brand === 'msf1' || brand === 'avif') {
@@ -140,13 +132,13 @@
       if (brand === 'qt  ') return 'mov';
       return 'mp4';
     }
-    // MP3 (ID3v2 header or MPEG frame sync)
+    
     if (bytes.length >= 10 && readAscii(bytes, 0, 3) === 'ID3') return 'mp3';
     if (bytes.length >= 2 && bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0) {
       var ext = String(filename || '').split('.').pop().toLowerCase();
       if (ext === 'mp3' || ext === 'mpeg' || !ext) return 'mp3';
     }
-    // QuickTime movie starting with moov/mdat/wide/free
+
     if (bytes.length >= 8) {
       var top = readAscii(bytes, 4, 4);
       if ((top === 'moov' || top === 'wide' || top === 'free' || top === 'skip') && /\.mov$/i.test(String(filename || ''))) {
@@ -176,7 +168,7 @@
 
     while (pos + 1 < n) {
       if (bytes[pos] !== 0xff) {
-        // Malformed gap before SOS — preserve remainder safely rather than corrupting image
+    
         chunks.push(bytes.subarray(pos));
         break;
       }
@@ -370,8 +362,7 @@
   }
 
   function stripMp4Metadata(bytes, ext) {
-    // Copy once so we never mutate caller's buffer; zero metadata payloads in-place
-    // using valid 'free' boxes of identical size so stco/co64 offsets NEVER shift!
+   
     var out = bytes.slice();
     var removed = [];
     var n = out.length;
@@ -395,7 +386,7 @@
 
     function zeroAsFreeBox(box, label) {
       if (box.size < 8) return;
-      // Preserve 8 or 16 byte header size cleanly as 'free'
+    
       writeAscii(out, box.start + 4, 'free');
       var payloadStart = box.start + box.headerLen;
       var hasNonZero = false;
@@ -421,7 +412,7 @@
         } else if (box.type === 'XMP_' || box.type === 'XMP ') {
           zeroAsFreeBox(box, 'XMP');
         } else if (box.type === 'uuid' && box.end - (box.start + box.headerLen) >= 16) {
-          // Adobe XMP UUID: BE7ACFCB-97A9-42E8-9C71-999491E3AFAC
+       
           var uuidHex = '';
           for (var u = 0; u < 16; u++) {
             var h = out[box.start + box.headerLen + u].toString(16);
@@ -451,7 +442,7 @@
     var end = bytes.length;
     var removed = [];
 
-    // Strip leading ID3v2 tag(s) (handles synchsafe 28-bit integer size)
+   
     while (end - start >= 10 && readAscii(bytes, start, 3) === 'ID3') {
       var flags = bytes[start + 5];
       var s0 = bytes[start + 6];
@@ -466,13 +457,12 @@
       addUnique(removed, 'ID3v2');
     }
 
-    // Strip trailing ID3v1 tag (128 bytes starting with "TAG")
     if (end - start > 128 && readAscii(bytes, end - 128, 3) === 'TAG') {
       end -= 128;
       addUnique(removed, 'ID3v1');
     }
 
-    // Strip trailing APEv2 footer/tag if present
+  
     if (end - start > 32 && readAscii(bytes, end - 32, 8) === 'APETAGEX') {
       var apeSize = readUint32LE(bytes, end - 20);
       var apeFlags = readUint32LE(bytes, end - 12);
@@ -576,7 +566,6 @@
       try { checks[i][2](); } catch (_e) {}
     }
 
-    // Remove Info dictionary dates & entries directly when available
     try {
       var infoDict = typeof doc.getInfoDict === 'function' ? doc.getInfoDict() : null;
       if (infoDict && lib.PDFName) {
@@ -591,7 +580,7 @@
       }
     } catch (_e) {}
 
-    // Remove XMP /Metadata stream from PDF catalog
+   
     try {
       if (doc.catalog && lib.PDFName) {
         var metaKey = lib.PDFName.of('Metadata');
