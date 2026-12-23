@@ -153,6 +153,23 @@
       dropTitle: 'Tarik PDF ke sini', requirements: 'atau pilih dari perangkat · PDF · maksimal 5 file',
       accept: 'application/pdf,.pdf', extensions: ['pdf'], maxFiles: 5, runLabel: 'Kunci & Enkripsi PDF'
     },
+    'unlock-pdf': {
+      marker: 'UNLOCK PDF', title: 'Unlock PDF', description: 'Hapus kata sandi dari file PDF yang Anda miliki secara lokal di browser.',
+      dropTitle: 'Tarik PDF terkunci ke sini', requirements: 'atau pilih dari perangkat · PDF · maksimal 5 file',
+      accept: 'application/pdf,.pdf', extensions: ['pdf'], maxFiles: 5, runLabel: 'Buka Kunci PDF'
+    },
+    'remove-metadata': {
+      marker: 'HAPUS METADATA', title: 'Hapus Metadata', description: 'Bersihkan lokasi GPS, data kamera, penulis, dan tag tersembunyi tanpa menurunkan kualitas.',
+      dropTitle: 'Tarik file ke sini', requirements: 'JPG, PNG, WebP, PDF, MP4, MOV, MP3, WAV · maks. 10 file',
+      accept: 'image/jpeg,image/png,image/webp,application/pdf,video/mp4,video/quicktime,audio/mpeg,audio/wav,.jpg,.jpeg,.png,.webp,.pdf,.mp4,.mov,.m4v,.mp3,.wav',
+      extensions: ['jpg', 'jpeg', 'png', 'webp', 'pdf', 'mp4', 'mov', 'm4v', 'mp3', 'wav'], maxFiles: 10, runLabel: 'Hapus Metadata'
+    },
+    'heic-to-image': {
+      marker: 'HEIC → GAMBAR', title: 'HEIC ke JPG, PNG, WebP', description: 'Ubah foto HEIC/HEIF menjadi JPG, PNG, atau WebP langsung di browser.',
+      dropTitle: 'Tarik foto HEIC/HEIF ke sini', requirements: 'HEIC, HEIF (termasuk .jpg dari HP) · maksimal 10 file',
+      accept: 'image/heic,image/heif,.heic,.heif,.jpg,.jpeg',
+      extensions: ['heic', 'heif', 'jpg', 'jpeg'], maxFiles: 10, runLabel: 'Ubah Gambar'
+    },
     'sign-pdf': {
       marker: 'TANDA TANGAN PDF', title: 'Tanda Tangani PDF', description: 'Gambar, ketik, atau unggah tanda tangan lalu tempatkan secara presisi langsung di PDF.',
       dropTitle: 'Tarik PDF ke sini', requirements: 'atau pilih dari perangkat · PDF · maksimal 1 file',
@@ -3877,6 +3894,123 @@
 
         protectGroup.append(lblPass, lblNote);
         el['conversion-options'].appendChild(protectGroup);
+      } else if (toolName === 'unlock-pdf') {
+        var unlockGroup = document.createElement('div');
+        unlockGroup.className = 'option-group';
+        unlockGroup.style.cssText = 'display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; width: 100%;';
+
+        var lblUnlockPass = document.createElement('label');
+        lblUnlockPass.className = 'field compact';
+        lblUnlockPass.innerHTML = '<span>Kata Sandi PDF</span>';
+        var unlockPassWrap = document.createElement('div');
+        unlockPassWrap.style.cssText = 'display: flex; gap: 8px; align-items: center;';
+        var inputUnlockPass = document.createElement('input');
+        inputUnlockPass.type = 'password';
+        inputUnlockPass.id = 'unlock-password-input';
+        inputUnlockPass.placeholder = 'Masukkan kata sandi PDF';
+        inputUnlockPass.autocomplete = 'off';
+        inputUnlockPass.style.flex = '1';
+        var btnToggleUnlock = document.createElement('button');
+        btnToggleUnlock.type = 'button';
+        btnToggleUnlock.className = 'outline-button';
+        btnToggleUnlock.textContent = 'Tampil';
+        btnToggleUnlock.addEventListener('click', function () {
+          var showing = inputUnlockPass.type === 'text';
+          inputUnlockPass.type = showing ? 'password' : 'text';
+          btnToggleUnlock.textContent = showing ? 'Tampil' : 'Sembunyi';
+        });
+        unlockPassWrap.append(inputUnlockPass, btnToggleUnlock);
+        lblUnlockPass.appendChild(unlockPassWrap);
+
+        var unlockNote = document.createElement('div');
+        unlockNote.className = 'option-group note-options';
+        unlockNote.style.gridColumn = '1 / -1';
+        unlockNote.innerHTML = '<span>🔓</span><p>Masukkan sandi yang benar untuk menyimpan salinan PDF tanpa kunci. Kosongkan jika hanya dibatasi izin cetak/salin.</p>';
+
+        unlockGroup.append(lblUnlockPass, unlockNote);
+        el['conversion-options'].appendChild(unlockGroup);
+      } else if (toolName === 'remove-metadata') {
+        var metaGroup = document.createElement('div');
+        metaGroup.className = 'option-group';
+        metaGroup.style.cssText = 'display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; width: 100%;';
+
+        var lblMetaType = document.createElement('label');
+        lblMetaType.className = 'field compact';
+        lblMetaType.innerHTML = '<span>Jenis File</span>';
+        var selMetaType = document.createElement('select');
+        selMetaType.id = 'remove-metadata-category';
+        selMetaType.innerHTML =
+          '<option value="auto" selected>Semua (Foto, PDF, Video, Audio)</option>' +
+          '<option value="image">Foto (JPG, PNG, WebP)</option>' +
+          '<option value="pdf">Dokumen PDF</option>' +
+          '<option value="video">Video (MP4, MOV)</option>' +
+          '<option value="audio">Audio (MP3, WAV)</option>';
+        lblMetaType.appendChild(selMetaType);
+
+        var metaNote = document.createElement('div');
+        metaNote.className = 'option-group note-options';
+        metaNote.style.gridColumn = '1 / -1';
+        var metaNoteText = document.createElement('p');
+        metaNoteText.id = 'remove-metadata-note';
+        metaNoteText.textContent = 'Metadata dihapus langsung di browser tanpa menurunkan kualitas gambar, video, atau audio.';
+        metaNote.innerHTML = '<span>ℹ</span>';
+        metaNote.appendChild(metaNoteText);
+
+        var syncMetaCategory = function () {
+          var metaLib = window.AliDevRemoveMetadata;
+          if (!metaLib || !metaLib.CATEGORY_SPECS) return;
+          var cat = Object.prototype.hasOwnProperty.call(metaLib.CATEGORY_SPECS, selMetaType.value) ? selMetaType.value : 'auto';
+          var spec = metaLib.CATEGORY_SPECS[cat];
+          tools['remove-metadata'].accept = spec.accept;
+          tools['remove-metadata'].extensions = spec.extensions.slice();
+          tools['remove-metadata'].requirements = spec.requirements;
+          if (el['file-picker']) el['file-picker'].accept = spec.accept;
+          if (el['file-requirements']) el['file-requirements'].textContent = spec.requirements;
+          if (cat !== 'auto' && state.files.length) validateFilesAgainstTool();
+        };
+        selMetaType.addEventListener('change', syncMetaCategory);
+        syncMetaCategory();
+
+        metaGroup.append(lblMetaType, metaNote);
+        el['conversion-options'].appendChild(metaGroup);
+      } else if (toolName === 'heic-to-image') {
+        var heicGroup = document.createElement('div');
+        heicGroup.className = 'option-group';
+        heicGroup.style.cssText = 'display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; width: 100%;';
+
+        var lblHeicFmt = document.createElement('label');
+        lblHeicFmt.className = 'field compact';
+        lblHeicFmt.innerHTML = '<span>Format Hasil</span>';
+        var selHeicFmt = document.createElement('select');
+        selHeicFmt.id = 'heic-format-select';
+        selHeicFmt.innerHTML =
+          '<option value="jpg" selected>JPG — kompatibel semua perangkat</option>' +
+          '<option value="png">PNG — tajam tanpa kompresi</option>' +
+          '<option value="webp">WebP — ukuran lebih ringan</option>';
+        lblHeicFmt.appendChild(selHeicFmt);
+
+        var lblHeicQual = document.createElement('label');
+        lblHeicQual.className = 'field compact';
+        lblHeicQual.id = 'heic-quality-wrap';
+        lblHeicQual.innerHTML = '<span>Kualitas: <strong id="heic-quality-out">90%</strong></span>';
+        var inpHeicQual = document.createElement('input');
+        inpHeicQual.type = 'range';
+        inpHeicQual.id = 'heic-quality-input';
+        inpHeicQual.min = '50';
+        inpHeicQual.max = '100';
+        inpHeicQual.value = '90';
+        inpHeicQual.addEventListener('input', function () {
+          var out = document.getElementById('heic-quality-out');
+          if (out) out.textContent = this.value + '%';
+        });
+        lblHeicQual.appendChild(inpHeicQual);
+
+        selHeicFmt.addEventListener('change', function () {
+          lblHeicQual.hidden = this.value === 'png';
+        });
+
+        heicGroup.append(lblHeicFmt, lblHeicQual);
+        el['conversion-options'].appendChild(heicGroup);
       } else if (toolName === 'sign-pdf') {
         createSignPdfOptions();
       } else if (toolName === 'image-to-text') {
@@ -5111,6 +5245,8 @@
 
   function friendlyErrorMessage(message) {
     var text = String(message || '');
+    if (state.selectedTool === 'unlock-pdf' && /kata sandi|tidak terkunci|bukan dokumen pdf/i.test(text)) return text;
+    if (state.selectedTool === 'heic-to-image' && /heic|heif/i.test(text)) return text;
     if (/invalid pdf|pdf structure|corrupt|damaged/i.test(text)) return 'File PDF ini sepertinya rusak atau tidak bisa dibuka.';
     if (/password|encrypted/i.test(text)) return 'PDF ini terkunci kata sandi, jadi tidak bisa diproses otomatis.';
     if (/heic|heif/i.test(text)) return 'Format HEIC/HEIF (sering dari Live Photo/kamera HP) belum bisa dibuka di browser ini. Simpan sebagai JPG atau PNG dulu ya.';
@@ -5421,6 +5557,76 @@
           } catch (e) {
             state.lastFailures.push({ file: state.files[p].name, error: e.message });
           }
+        }
+      } else if (tool === 'unlock-pdf') {
+        var unlockPassEl = document.getElementById('unlock-password-input');
+        var unlockPassword = unlockPassEl ? unlockPassEl.value : '';
+
+        updateProgress(5, 'Menyiapkan mesin pembuka kunci PDF...');
+        await loadLibrary('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js', 'pdfjsLib');
+        await loadLibrary('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js', 'jspdf');
+        await loadLibrary('https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js', 'PDFLib');
+        configurePdfWorker();
+
+        for (var up = 0; up < state.files.length; up++) {
+          updateProgress(8 + (up / state.files.length) * 85, 'Membuka kunci PDF ' + (up + 1) + '/' + state.files.length);
+          try {
+            outputs.push(await unlockPdfWithPassword(state.files[up], unlockPassword, up, state.files.length));
+          } catch (e) {
+            state.lastFailures.push({ file: state.files[up].name, error: (e && e.message) ? e.message : String(e) });
+          }
+          if (up < state.files.length - 1) await delayMs(100);
+        }
+      } else if (tool === 'remove-metadata') {
+        var metaLib = window.AliDevRemoveMetadata;
+        if (!metaLib || typeof metaLib.processFile !== 'function') {
+          throw new Error('Modul remove-metadata.js belum dimuat. Pastikan file remove-metadata.js sudah diunggah.');
+        }
+        var metaCatEl = document.getElementById('remove-metadata-category');
+        var metaCat = metaCatEl ? metaCatEl.value : 'auto';
+        var hasPdfFile = metaCat === 'pdf';
+        if (!hasPdfFile) {
+          for (var pf = 0; pf < state.files.length; pf++) {
+            var fCheck = state.files[pf];
+            if (/\.pdf$/i.test(fCheck.name || '') || fCheck.type === 'application/pdf') {
+              hasPdfFile = true;
+              break;
+            }
+            try {
+              var sniff = new Uint8Array(await fCheck.slice(0, 5).arrayBuffer());
+              if (sniff.length >= 5 && sniff[0] === 0x25 && sniff[1] === 0x50 && sniff[2] === 0x44 && sniff[3] === 0x46 && sniff[4] === 0x2d) {
+                hasPdfFile = true;
+                break;
+              }
+            } catch (_snErr) {}
+          }
+        }
+        if (hasPdfFile) {
+          updateProgress(5, 'Menyiapkan mesin pembersih PDF...');
+          await loadLibrary('https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js', 'PDFLib');
+        }
+        for (var rm = 0; rm < state.files.length; rm++) {
+          updateProgress(8 + (rm / state.files.length) * 85, 'Membersihkan metadata ' + (rm + 1) + '/' + state.files.length);
+          try {
+            outputs.push(await metaLib.processFile(state.files[rm], metaCat));
+          } catch (e) {
+            state.lastFailures.push({ file: state.files[rm].name, error: (e && e.message) ? e.message : String(e) });
+          }
+        }
+      } else if (tool === 'heic-to-image') {
+        var heicFmtEl = document.getElementById('heic-format-select');
+        var heicQualEl = document.getElementById('heic-quality-input');
+        var heicFmt = heicFmtEl ? heicFmtEl.value : 'jpg';
+        var heicQual = heicQualEl ? Math.max(0.5, Math.min(1, parseInt(heicQualEl.value, 10) / 100)) : 0.9;
+
+        for (var hc = 0; hc < state.files.length; hc++) {
+          updateProgress(5 + (hc / state.files.length) * 90, 'Mengubah HEIC ' + (hc + 1) + '/' + state.files.length);
+          try {
+            outputs.push(await convertHeicToImage(state.files[hc], heicFmt, heicQual));
+          } catch (e) {
+            state.lastFailures.push({ file: state.files[hc].name, error: (e && e.message) ? e.message : String(e) });
+          }
+          if (hc < state.files.length - 1) await delayMs(120);
         }
       } else if (tool === 'sign-pdf') {
         if (!state.files[0]) throw new Error('Pilih satu file PDF terlebih dahulu.');
@@ -6263,6 +6469,229 @@
       filename: baseName + '_protected.pdf',
       sourceName: file.name,
       note: 'Dilindungi sandi secara lokal'
+    };
+  }
+
+  async function unlockPdfWithPassword(file, password, fileIndex, fileCount) {
+    var jsPDF = window.jspdf && window.jspdf.jsPDF;
+    if (!jsPDF) throw new Error('Library jsPDF tidak tersedia.');
+    if (!window.pdfjsLib) throw new Error('Library PDF.js tidak tersedia.');
+
+    var buffer = await readFileAsArrayBuffer(file);
+    if (!buffer || buffer.byteLength < 8) {
+      throw new Error('File PDF kosong atau tidak valid.');
+    }
+    var head = new Uint8Array(buffer, 0, Math.min(16, buffer.byteLength));
+    var headStr = '';
+    for (var hi = 0; hi < head.length; hi++) headStr += String.fromCharCode(head[hi]);
+    if (headStr.indexOf('%PDF-') === -1) {
+      throw new Error('File bukan dokumen PDF yang valid.');
+    }
+
+    // Open using a fresh Uint8Array copy so worker transfer never detaches buffer
+    var pdf = null;
+    var openedWithoutPassword = false;
+    try {
+      pdf = await window.pdfjsLib.getDocument({ data: buffer.slice(0) }).promise;
+      openedWithoutPassword = true;
+    } catch (firstErr) {
+      var errName = (firstErr && firstErr.name) ? firstErr.name : '';
+      var errCode = (firstErr && firstErr.code) ? firstErr.code : 0;
+      if (errName === 'PasswordException' || errCode === 1 || errCode === 2) {
+        if (!password) {
+          throw new Error('PDF ini membutuhkan kata sandi. Masukkan kata sandi lalu coba lagi.');
+        }
+        try {
+          pdf = await window.pdfjsLib.getDocument({ data: buffer.slice(0), password: password }).promise;
+        } catch (pwErr) {
+          if (pwErr && (pwErr.name === 'PasswordException' || pwErr.code === 2 || pwErr.code === 1)) {
+            throw new Error('Kata sandi PDF salah. Periksa huruf besar/kecil lalu coba lagi.');
+          }
+          throw new Error('Gagal membuka PDF terkunci: ' + ((pwErr && pwErr.message) ? pwErr.message : 'file tidak dapat dibaca.'));
+        }
+      } else {
+        throw new Error('File PDF rusak atau tidak dapat dibaca.');
+      }
+    }
+
+    // Check if PDF is genuinely unencrypted (skip pointless rasterize)
+    if (openedWithoutPassword && window.PDFLib && window.PDFLib.PDFDocument) {
+      var isEncryptedOwner = false;
+      try {
+        await window.PDFLib.PDFDocument.load(buffer.slice(0), { ignoreEncryption: false });
+      } catch (libErr) {
+        if (/encrypt/i.test(String(libErr && libErr.message ? libErr.message : libErr))) {
+          isEncryptedOwner = true;
+        }
+      }
+      if (!isEncryptedOwner) {
+        await pdf.destroy();
+        throw new Error('PDF ini tidak terkunci sandi.');
+      }
+    }
+
+    if (pdf.numPages > MAX_PDF_PAGES) {
+      var count = pdf.numPages;
+      await pdf.destroy();
+      throw new Error('PDF memiliki ' + count + ' halaman. Batas unlock adalah ' + MAX_PDF_PAGES + ' halaman.');
+    }
+
+    var isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+    var maxSide = isMobile ? 1800 : 2200;
+    var maxArea = isMobile ? 3500000 : 5000000;
+    var unlockedDoc = null;
+    var numPages = pdf.numPages;
+
+    try {
+      for (var num = 1; num <= numPages; num++) {
+        var basePct = 10 + (((fileIndex || 0) + (num / numPages) * 0.9) / Math.max(1, fileCount || 1)) * 82;
+        updateProgress(basePct, 'Membuka halaman ' + num + '/' + numPages);
+        var page = await pdf.getPage(num);
+        var baseVp = page.getViewport({ scale: 1 });
+        var safeScale = Math.min(
+          isMobile ? 1.75 : 2.0,
+          maxSide / Math.max(1, baseVp.width, baseVp.height),
+          Math.sqrt(maxArea / Math.max(1, baseVp.width * baseVp.height))
+        );
+        var viewport = page.getViewport({ scale: safeScale });
+        var canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.ceil(viewport.width));
+        canvas.height = Math.max(1, Math.ceil(viewport.height));
+        var ctx = canvas.getContext('2d');
+        if (!ctx) throw new Error('Browser tidak dapat membuat kanvas untuk PDF.');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        await page.render({ canvasContext: ctx, viewport: viewport }).promise;
+        var imgData = canvas.toDataURL('image/jpeg', 0.90);
+        canvas.width = 0;
+        canvas.height = 0;
+        page.cleanup();
+
+        var width = baseVp.width;
+        var height = baseVp.height;
+        var orientation = width > height ? 'landscape' : 'portrait';
+        if (!unlockedDoc) {
+          unlockedDoc = new jsPDF({
+            orientation: orientation,
+            unit: 'pt',
+            format: [width, height]
+          });
+        } else {
+          unlockedDoc.addPage([width, height], orientation);
+        }
+        unlockedDoc.addImage(imgData, 'JPEG', 0, 0, width, height, undefined, 'FAST');
+      }
+    } finally {
+      await pdf.destroy();
+    }
+
+    if (!unlockedDoc) throw new Error('Gagal membuat PDF tanpa sandi.');
+    var outBlob = unlockedDoc.output('blob');
+    var baseName = String(file.name || 'dokumen').replace(/\.pdf$/i, '') || 'dokumen';
+    return {
+      blob: outBlob,
+      filename: baseName + '_unlocked.pdf',
+      sourceName: file.name,
+      note: 'Sandi dilepas · ' + numPages + ' halaman'
+    };
+  }
+
+  async function convertHeicToImage(file, targetFormat, quality) {
+    var fmt = (targetFormat === 'png' || targetFormat === 'webp') ? targetFormat : 'jpg';
+    var outMime = fmt === 'png' ? 'image/png' : (fmt === 'webp' ? 'image/webp' : 'image/jpeg');
+    var safeQuality = Math.max(0.5, Math.min(1, Number(quality) || 0.9));
+
+    var encodeBitmapToBlob = function (bitmap) {
+      return new Promise(function (resolve, reject) {
+        var w = bitmap.width;
+        var h = bitmap.height;
+        if (!w || !h || w * h > MAX_IMAGE_PIXELS) {
+          try { bitmap.close(); } catch (e) {}
+          reject(new Error('Resolusi gambar terlalu besar atau tidak valid (maks. 40 MP).'));
+          return;
+        }
+        var canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        var ctx = canvas.getContext('2d');
+        if (!ctx) {
+          try { bitmap.close(); } catch (e) {}
+          reject(new Error('Browser gagal menyiapkan kanvas gambar.'));
+          return;
+        }
+        if (fmt === 'jpg') {
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, w, h);
+        }
+        ctx.drawImage(bitmap, 0, 0, w, h);
+        try { bitmap.close(); } catch (e) {}
+        canvas.toBlob(function (blob) {
+          canvas.width = 0;
+          canvas.height = 0;
+          if (!blob) { reject(new Error('Gagal menyimpan hasil gambar.')); return; }
+          resolve(blob);
+        }, outMime, fmt === 'png' ? undefined : safeQuality);
+      });
+    };
+
+    var outBlob = null;
+    // 1. Try native browser decode first (Safari/iOS & misnamed JPG/PNG/WebP files)
+    if (typeof createImageBitmap === 'function') {
+      var nativeBmp = null;
+      try {
+        try {
+          nativeBmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
+        } catch (_optErr) {
+          nativeBmp = await createImageBitmap(file);
+        }
+      } catch (_nativeErr) {
+        nativeBmp = null;
+      }
+      if (nativeBmp) {
+        // Do not swallow encode/resolution errors into the HEIC fallback path
+        outBlob = await encodeBitmapToBlob(nativeBmp);
+      }
+    }
+
+    // 2. Fallback to heic2any for browsers without native HEIC/HEIF decoder (Chrome/Android/Windows)
+    if (!outBlob) {
+      updateProgress(25, 'Menyiapkan dekoder HEIC...');
+      await loadLibrary('https://cdn.jsdelivr.net/npm/heic2any@0.0.4/dist/heic2any.min.js', 'heic2any');
+      if (typeof window.heic2any !== 'function') {
+        throw new Error('Library HEIC tidak tersedia. Periksa koneksi internet lalu coba lagi.');
+      }
+      var decoded;
+      try {
+        decoded = await window.heic2any({
+          blob: file,
+          toType: fmt === 'png' ? 'image/png' : 'image/jpeg',
+          quality: safeQuality
+        });
+      } catch (hErr) {
+        var hMsg = String((hErr && hErr.message) ? hErr.message : hErr || '');
+        if (/already browser readable/i.test(hMsg)) {
+          throw new Error('File ini bukan HEIC standar atau rusak. Coba gunakan menu Ubah Format Gambar.');
+        }
+        throw new Error('Gagal membaca file HEIC/HEIF. Pastikan file asli dan tidak korup.');
+      }
+      var firstBlob = Array.isArray(decoded) ? decoded[0] : decoded;
+      if (!firstBlob) throw new Error('Hasil konversi HEIC kosong.');
+
+      if (fmt === 'webp') {
+        var bmp = await createImageBitmap(firstBlob);
+        outBlob = await encodeBitmapToBlob(bmp);
+      } else {
+        outBlob = firstBlob;
+      }
+    }
+
+    var baseName = String(file.name || 'foto').replace(/\.[^.]+$/, '') || 'foto';
+    return {
+      blob: outBlob,
+      filename: baseName + '.' + fmt,
+      sourceName: file.name,
+      note: fmt.toUpperCase() + (fmt === 'png' ? ' · Tajam' : (' · Kualitas ' + Math.round(safeQuality * 100) + '%'))
     };
   }
 
