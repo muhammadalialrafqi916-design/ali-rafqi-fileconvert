@@ -17,7 +17,7 @@ if (env.backends && env.backends.onnx && env.backends.onnx.wasm) {
   }
 }
 
-const ALLOWED_INPUT_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+const ALLOWED_INPUT_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/bmp', 'image/avif', 'image/heic', 'image/heif']);
 const MAX_INPUT_BYTES = 25 * 1024 * 1024;
 const MAX_INPUT_PIXELS = 40 * 1000 * 1000;
 
@@ -25,25 +25,103 @@ function hasOwn(obj, key) {
   return Boolean(obj) && Object.prototype.hasOwnProperty.call(obj, key);
 }
 
-function hasValidImageMagicBytes(buffer, mimeType) {
-  if (!(buffer instanceof ArrayBuffer) || buffer.byteLength < 12) return false;
-  const b = new Uint8Array(buffer, 0, Math.min(16, buffer.byteLength));
-  if (mimeType === 'image/jpeg') {
-    return b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff;
+function readAscii(bytes, start, len) {
+  let s = '';
+  for (let i = start; i < start + len && i < bytes.length; i++) {
+    s += String.fromCharCode(bytes[i]);
   }
-  if (mimeType === 'image/png') {
-    return (
-      b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47 &&
-      b[4] === 0x0d && b[5] === 0x0a && b[6] === 0x1a && b[7] === 0x0a
-    );
+  return s;
+}
+
+function detectImageFormatFromBuffer(buffer) {
+  if (!(buffer instanceof ArrayBuffer) || buffer.byteLength < 12) return null;
+  const b = new Uint8Array(buffer, 0, Math.min(32, buffer.byteLength));
+  // JPEG (also matches Samsung/Pixel Motion Photos with appended MP4 trailer)
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) {
+    return 'image/jpeg';
   }
-  if (mimeType === 'image/webp') {
-    return (
-      b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 &&
-      b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50
-    );
+  // PNG
+  if (
+    b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47 &&
+    b[4] === 0x0d && b[5] === 0x0a && b[6] === 0x1a && b[7] === 0x0a
+  ) {
+    return 'image/png';
   }
-  return false;
+  // WebP (RIFF....WEBP)
+  if (
+    b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 &&
+    b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50
+  ) {
+    return 'image/webp';
+  }
+  // GIF
+  if (b[0] === 0x47 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x38) {
+    return 'image/gif';
+  }
+  // BMP
+  if (b[0] === 0x42 && b[1] === 0x4d) {
+    return 'image/bmp';
+  }
+  // ISO BMFF containers (HEIC / HEIF / AVIF / Live Photo still)
+  if (b.length >= 12 && readAscii(b, 4, 4) === 'ftyp') {
+    const brand = readAscii(b, 8, 4).toLowerCase();
+    const compatible = readAscii(b, 12, Math.min(16, b.length - 12)).toLowerCase();
+    if (brand === 'avif' || brand === 'avis' || compatible.includes('avif')) {
+      return 'image/avif';
+    }
+    if (
+      brand === 'heic' || brand === 'heix' || brand === 'hevc' || brand === 'hevx' ||
+      brand === 'mif1' || brand === 'msf1' || brand === 'heim' || brand === 'heis' ||
+      compatible.includes('heic') || compatible.includes('heix') || compatible.includes('mif1')
+    ) {
+      return 'image/heic';
+    }
+    if (brand.startsWith('mp4') || brand === 'isom' || brand === 'qt  ' || brand === 'm4v ') {
+      return 'video/container';
+    }
+  }
+  return null;
+}
+
+function isFatalWorkerError(err) {
+  const msg = String(err && err.message ? err.message : err || '').toLowerCase();
+  return (
+    msg.includes('out of memory') ||
+    msg.includes('aborted') ||
+    msg.includes('cannot enlarge memory') ||
+    msg.includes('memory access out of bounds') ||
+    msg.includes('allocation failed') ||
+    msg.includes('bad_alloc') ||
+    msg.includes('runtimeerror') ||
+    msg.includes('rangeerror') ||
+    msg.includes('webassembly') ||
+    msg.includes('oom')
+  );
+}
+
+function disposeTensorsSafely(obj) {
+  if (!obj) return;
+  try {
+    if (typeof obj.dispose === 'function') {
+      obj.dispose();
+      return;
+    }
+    if (typeof obj === 'object') {
+      for (const k of Object.keys(obj)) {
+        const val = obj[k];
+        if (val && typeof val.dispose === 'function') {
+          try { val.dispose(); } catch (_e) {}
+        }
+      }
+    }
+  } catch (_e) {}
+}
+
+function createCodedError(message, code, fatal = false) {
+  const e = new Error(message);
+  e.code = code;
+  e.fatal = fatal;
+  return e;
 }
 
 const MODEL_SPECS = {
@@ -299,11 +377,12 @@ function extractMaskTensor(outputs, modelKey) {
 
 async function runModelInference(session, modelKey, rawImage) {
   const { model, processor } = session;
-  const spec = MODEL_SPECS[modelKey] || MODEL_SPECS['modnet'];
+  const spec = MODEL_SPECS[modelKey] || MODEL_SPECS['isnet-q8'];
 
   const inputs = await processor(rawImage);
   const pixelValues = inputs.pixel_values || inputs.input || inputs.input_image;
   if (!pixelValues) {
+    disposeTensorsSafely(inputs);
     throw new Error('Gagal membuat tensor pixel_values dari gambar.');
   }
 
@@ -319,8 +398,16 @@ async function runModelInference(session, modelKey, rawImage) {
     }
   } catch (_e) {}
 
-  const feeds = { [inputName]: pixelValues };
-  return await model(feeds);
+  let outputs = null;
+  try {
+    const feeds = { [inputName]: pixelValues };
+    outputs = await model(feeds);
+    // Extract mask into independent Float32Array BEFORE disposing ONNX output tensors
+    return extractMaskTensor(outputs, modelKey);
+  } finally {
+    disposeTensorsSafely(outputs);
+    disposeTensorsSafely(inputs);
+  }
 }
 
 async function loadSession(modelKey, requestId, forceDevice) {
@@ -429,56 +516,113 @@ async function loadSession(modelKey, requestId, forceDevice) {
 
 async function decodeImageToRgba(arrayBuffer, mimeType, maxOutputDim) {
   if (!(arrayBuffer instanceof ArrayBuffer) || arrayBuffer.byteLength < 12) {
-    throw new Error('File gambar tidak valid atau kosong.');
+    throw createCodedError('File gambar tidak valid atau kosong.', 'invalid-input');
   }
   if (arrayBuffer.byteLength > MAX_INPUT_BYTES) {
-    throw new Error('Ukuran file terlalu besar (maksimal 25 MB untuk mode AI lokal).');
+    throw createCodedError('Ukuran file terlalu besar (maksimal 25 MB untuk mode AI lokal).', 'too-large');
   }
-  const safeMime = typeof mimeType === 'string' ? mimeType.trim().toLowerCase() : '';
-  if (!ALLOWED_INPUT_MIMES.has(safeMime) || !hasValidImageMagicBytes(arrayBuffer, safeMime)) {
-    throw new Error('Format gambar tidak didukung atau isi file rusak. Gunakan JPG, PNG, atau WebP asli.');
+
+  const sniffedMime = detectImageFormatFromBuffer(arrayBuffer);
+  if (sniffedMime === 'video/container') {
+    throw createCodedError(
+      'File ini adalah video/klip Live Photo, bukan gambar statis. Ekstrak frame foto atau simpan sebagai JPG/PNG dulu.',
+      'unsupported-video'
+    );
   }
-  const blob = new Blob([arrayBuffer], { type: safeMime });
-  const bitmap = await createImageBitmap(blob, { imageOrientation: 'from-image' });
-  const origW = bitmap.width;
-  const origH = bitmap.height;
-  if (!origW || !origH || origW * origH > MAX_INPUT_PIXELS) {
+
+  const declaredMime = typeof mimeType === 'string' ? mimeType.trim().toLowerCase() : '';
+  const effectiveMime = sniffedMime || (ALLOWED_INPUT_MIMES.has(declaredMime) ? declaredMime : '');
+
+  if (!sniffedMime) {
+    throw createCodedError(
+      'Isi file bukan gambar JPG/PNG/WebP yang dikenali (mungkin rusak, belum terunduh penuh dari cloud, atau format RAW/khusus kamera).',
+      'invalid-format'
+    );
+  }
+
+  const blob = new Blob([arrayBuffer], { type: effectiveMime });
+  let bitmap = null;
+  try {
+    try {
+      bitmap = await createImageBitmap(blob, { imageOrientation: 'from-image' });
+    } catch (_optErr) {
+      // Fallback without imageOrientation option (fixes quirks on some Android Chrome builds / Motion Photos)
+      bitmap = await createImageBitmap(blob);
+    }
+  } catch (_decodeErr) {
+    if (effectiveMime === 'image/heic' || effectiveMime === 'image/heif') {
+      throw createCodedError(
+        'Format HEIC/HEIF (sering dari Live Photo/kamera HP) belum bisa dibuka di browser ini. Simpan/ubah ke JPG atau PNG dulu ya.',
+        'unsupported-heic'
+      );
+    }
+    if (effectiveMime === 'image/avif') {
+      throw createCodedError(
+        'Format AVIF ini tidak dapat dibuka di browser. Coba ubah ke JPG atau PNG dulu ya.',
+        'unsupported-avif'
+      );
+    }
+    throw createCodedError(
+      'Gambar gagal didekode oleh browser (file mungkin korup atau encoding khusus kamera).',
+      'decode-failed'
+    );
+  }
+
+  let canvas = null;
+  try {
+    const origW = bitmap.width;
+    const origH = bitmap.height;
+    if (!origW || !origH || origW * origH > MAX_INPUT_PIXELS) {
+      throw createCodedError('Resolusi gambar terlalu besar atau tidak valid (maksimal 40 MP).', 'too-large');
+    }
+
+    const cap = Math.max(512, Math.min(2600, Number(maxOutputDim) || 1600));
+    const scale = Math.min(1, cap / Math.max(origW, origH));
+    const w = Math.max(1, Math.round(origW * scale));
+    const h = Math.max(1, Math.round(origH * scale));
+
+    canvas = new OffscreenCanvas(w, h);
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) {
+      throw createCodedError('Gagal menyiapkan kanvas memori di browser.', 'canvas-error', true);
+    }
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(bitmap, 0, 0, w, h);
+
+    const imageData = ctx.getImageData(0, 0, w, h);
+    const rawImage = new RawImage(new Uint8ClampedArray(imageData.data), w, h, 4).rgb();
+
+    return {
+      rgba: imageData.data,
+      rawImage,
+      width: w,
+      height: h,
+      origWidth: origW,
+      origHeight: origH,
+    };
+  } finally {
     try { bitmap.close(); } catch (_e) {}
-    throw new Error('Resolusi gambar terlalu besar atau tidak valid (maksimal 40 MP).');
+    if (canvas) {
+      try { canvas.width = 0; canvas.height = 0; } catch (_e) {}
+    }
   }
-
-  const cap = Math.max(512, Math.min(4096, Number(maxOutputDim) || 2600));
-  const scale = Math.min(1, cap / Math.max(origW, origH));
-  const w = Math.max(1, Math.round(origW * scale));
-  const h = Math.max(1, Math.round(origH * scale));
-
-  const canvas = new OffscreenCanvas(w, h);
-  const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  ctx.imageSmoothingEnabled = true;
-  ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(bitmap, 0, 0, w, h);
-  bitmap.close();
-
-  const imageData = ctx.getImageData(0, 0, w, h);
-  const rawImage = new RawImage(new Uint8ClampedArray(imageData.data), w, h, 4).rgb();
-
-  return {
-    rgba: imageData.data,
-    rawImage,
-    width: w,
-    height: h,
-    origWidth: origW,
-    origHeight: origH,
-  };
 }
 
 async function encodeCanvasBlob(rgba, width, height, outputFormat) {
   const canvas = new OffscreenCanvas(width, height);
-  const ctx = canvas.getContext('2d');
-  const outImageData = new ImageData(new Uint8ClampedArray(rgba), width, height);
-  ctx.putImageData(outImageData, 0, 0);
-  const mime = outputFormat === 'webp' ? 'image/webp' : 'image/png';
-  return await canvas.convertToBlob({ type: mime, quality: 1.0 });
+  try {
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      throw createCodedError('Gagal menyiapkan kanvas hasil.', 'canvas-error', true);
+    }
+    const outImageData = new ImageData(new Uint8ClampedArray(rgba), width, height);
+    ctx.putImageData(outImageData, 0, 0);
+    const mime = outputFormat === 'webp' ? 'image/webp' : 'image/png';
+    return await canvas.convertToBlob({ type: mime, quality: 1.0 });
+  } finally {
+    try { canvas.width = 0; canvas.height = 0; } catch (_e) {}
+  }
 }
 
 self.addEventListener('message', async (event) => {
@@ -514,11 +658,11 @@ self.addEventListener('message', async (event) => {
         : 35;
       const tStart = performance.now();
 
-      postProgress(requestId, 'decode', 4, 'Membaca gambar resolusi penuh...');
-      const decoded = await decodeImageToRgba(msg.buffer, msg.mimeType, options.maxOutputDim);
+      postProgress(requestId, 'decode', 4, 'Membaca gambar...');
+      let decoded = await decodeImageToRgba(msg.buffer, msg.mimeType, options.maxOutputDim);
 
       let session = await loadSession(modelKey, requestId, options.forceDevice);
-      let outputs;
+      let maskResult;
       try {
         postProgress(
           requestId,
@@ -527,7 +671,7 @@ self.addEventListener('message', async (event) => {
           `Menganalisis subjek dengan ${session.label} (${session.device.toUpperCase()} · ${session.dtype.toUpperCase()})...`,
           { device: session.device, dtype: session.dtype }
         );
-        outputs = await runModelInference(session, modelKey, decoded.rawImage);
+        maskResult = await runModelInference(session, modelKey, decoded.rawImage);
       } catch (inferErr) {
         if (session.device === 'webgpu') {
           console.warn('[remove-bg-worker] WebGPU inference gagal, beralih ke WASM:', inferErr);
@@ -541,20 +685,33 @@ self.addEventListener('message', async (event) => {
             `Menjalankan ulang dengan CPU / WASM (${session.dtype.toUpperCase()})...`,
             { device: session.device, dtype: session.dtype }
           );
-          outputs = await runModelInference(session, modelKey, decoded.rawImage);
+          maskResult = await runModelInference(session, modelKey, decoded.rawImage);
         } else {
+          if (isFatalWorkerError(inferErr)) {
+            await disposeSessionSafely(session);
+            loadedSessions.delete(modelKey);
+            throw createCodedError(
+              'Memori perangkat penuh saat memproses foto. Sistem akan memulihkan mesin AI otomatis.',
+              'oom',
+              true
+            );
+          }
           if (isWebGpuKernelError(inferErr)) {
             await disposeSessionSafely(session);
             loadedSessions.delete(modelKey);
-            throw new Error(
-              'Perangkat GPU tidak mendukung operasi model ini. Muat ulang halaman (Ctrl+Shift+R) agar memakai mode CPU / WASM Q8, atau coba mesin MODNet.'
+            throw createCodedError(
+              'Perangkat GPU tidak mendukung operasi model ini. Muat ulang halaman agar memakai mode CPU / WASM Q8.',
+              'webgpu-unsupported',
+              true
             );
           }
           throw inferErr;
         }
       }
 
-      const { mask, maskW, maskH } = extractMaskTensor(outputs, modelKey);
+      // Free raw RGB image immediately before post-processing to cut peak RAM
+      decoded.rawImage = null;
+      const { mask, maskW, maskH } = maskResult;
 
       postProgress(
         requestId,
@@ -564,7 +721,7 @@ self.addEventListener('message', async (event) => {
         { device: session.device, dtype: session.dtype }
       );
 
-      const refined = refineAndCompositeMask(
+      let refined = refineAndCompositeMask(
         decoded.rgba,
         decoded.width,
         decoded.height,
@@ -580,11 +737,18 @@ self.addEventListener('message', async (event) => {
         }
       );
 
+      const width = decoded.width;
+      const height = decoded.height;
+      const origWidth = decoded.origWidth;
+      const origHeight = decoded.origHeight;
+      decoded.rgba = null;
+      decoded = null;
+
       postProgress(requestId, 'encode', 94, 'Menyimpan gambar hasil presisi...');
       const blob = await encodeCanvasBlob(
         refined.rgba,
-        decoded.width,
-        decoded.height,
+        width,
+        height,
         options.outputFormat || 'png'
       );
       const outBuffer = await blob.arrayBuffer();
@@ -594,6 +758,8 @@ self.addEventListener('message', async (event) => {
         const a = refined.alpha[i];
         alphaBytes[i] = a <= 0 ? 0 : a >= 1 ? 255 : Math.round(a * 255);
       }
+      const stats = refined.stats;
+      refined = null;
       const alphaBuffer = alphaBytes.buffer;
       const elapsedMs = Math.round(performance.now() - tStart);
 
@@ -604,10 +770,10 @@ self.addEventListener('message', async (event) => {
           buffer: outBuffer,
           alphaBuffer,
           mimeType: blob.type || 'image/png',
-          width: decoded.width,
-          height: decoded.height,
-          origWidth: decoded.origWidth,
-          origHeight: decoded.origHeight,
+          width,
+          height,
+          origWidth,
+          origHeight,
           maskW,
           maskH,
           modelKey,
@@ -615,7 +781,7 @@ self.addEventListener('message', async (event) => {
           device: session.device,
           dtype: session.dtype,
           elapsedMs,
-          stats: refined.stats,
+          stats,
         },
         [outBuffer, alphaBuffer]
       );
@@ -624,9 +790,18 @@ self.addEventListener('message', async (event) => {
 
     throw new Error('Perintah worker tidak dikenali: ' + String(type));
   } catch (err) {
+    const fatal = Boolean((err && err.fatal) || isFatalWorkerError(err));
+    if (fatal) {
+      for (const s of loadedSessions.values()) {
+        await disposeSessionSafely(s);
+      }
+      loadedSessions.clear();
+    }
     self.postMessage({
       type: 'error',
       requestId,
+      code: (err && err.code) ? String(err.code) : '',
+      fatal,
       message: err && err.message ? err.message : String(err),
     });
   }
