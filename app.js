@@ -4660,6 +4660,27 @@
       var img = document.createElement('img');
       img.className = 'file-thumb-img';
       img.alt = 'Pratinjau ' + (file.name || 'file');
+      img.onerror = function () {
+        if (!box.isConnected) return;
+        var badge = document.createElement('span');
+        badge.className = 'file-type';
+        badge.textContent = '!';
+        badge.title = 'Pratinjau tidak bisa dibuka — file mungkin HEIC/Live Photo, rusak, atau belum terunduh penuh.';
+        badge.setAttribute('aria-label', badge.title);
+        box.replaceChildren(badge);
+        filePreviewCache[key] = { url: '', revoke: false, broken: true };
+        var row = box.closest('.file-item, li');
+        if (row && !row.querySelector('.file-warn-tag')) {
+          var metaEl = row.querySelector('.file-detail span, .file-size');
+          if (metaEl && metaEl.textContent && metaEl.textContent.indexOf('format belum terbaca') === -1) {
+            var warn = document.createElement('span');
+            warn.className = 'file-warn-tag';
+            warn.textContent = ' · format belum terbaca browser';
+            metaEl.append(warn);
+          }
+        }
+        try { URL.revokeObjectURL(url); } catch (e) {}
+      };
       img.src = url;
       box.replaceChildren(img);
       if (kind === 'video') {
@@ -4672,6 +4693,14 @@
     };
 
     if (cached) {
+      if (cached.broken) {
+        var brokenBadge = document.createElement('span');
+        brokenBadge.className = 'file-type';
+        brokenBadge.textContent = '!';
+        brokenBadge.title = 'Pratinjau tidak bisa dibuka — file mungkin HEIC/Live Photo, rusak, atau belum terunduh penuh.';
+        box.replaceChildren(brokenBadge);
+        return;
+      }
       if (typeof cached.then === 'function') {
         cached.then(function (entry) {
           if (entry && entry.url) applyImage(entry.url);
@@ -5084,9 +5113,12 @@
     var text = String(message || '');
     if (/invalid pdf|pdf structure|corrupt|damaged/i.test(text)) return 'File PDF ini sepertinya rusak atau tidak bisa dibuka.';
     if (/password|encrypted/i.test(text)) return 'PDF ini terkunci kata sandi, jadi tidak bisa diproses otomatis.';
-    if (/memory|canvas|allocation/i.test(text)) return 'Ukuran file terlalu berat untuk perangkat ini. Coba pakai file yang lebih kecil ya.';
+    if (/heic|heif/i.test(text)) return 'Format HEIC/HEIF (sering dari Live Photo/kamera HP) belum bisa dibuka di browser ini. Simpan sebagai JPG atau PNG dulu ya.';
+    if (/avif/i.test(text)) return 'Format AVIF ini tidak dapat dibuka di browser. Coba ubah ke JPG atau PNG dulu ya.';
+    if (/timeout|terlalu lama|habis waktu/i.test(text)) return 'Proses terlalu lama di perangkat ini. Coba ulangi atau kurangi jumlah foto sekaligus ya.';
+    if (/memory|canvas|allocation|aborted|oom|webassembly|enlarge memory|bad_alloc|rangeerror/i.test(text)) return 'Memori perangkat sempat penuh saat memproses file ini. Mesin AI sudah direset — coba proses ulang ya.';
     if (/failed to fetch|networkerror|load failed/i.test(text)) return 'Koneksi lagi terputus. Coba cek jaringan internet Anda lalu ulangi ya.';
-    return text.length > 180 ? 'File belum bisa diproses. Pastikan formatnya sesuai atau coba file lain ya.' : (text || 'File belum bisa diproses.');
+    return text.length > 200 ? 'File belum bisa diproses. Pastikan formatnya sesuai atau coba file lain ya.' : (text || 'File belum bisa diproses.');
   }
 
   function setStatus(msg, isError) {
@@ -5113,10 +5145,17 @@
     } else {
       if (el['progress-wrap']) el['progress-wrap'].hidden = true;
       if (state.lastFailures.length > 0) {
-        setStatus('Ada ' + state.lastFailures.length + ' file yang gagal diproses.', true);
         var failed = state.lastFailures[0];
-        showToast(failed.file + ': ' + friendlyErrorMessage(failed.error) + (state.lastFailures.length > 1 ? ' (dan ' + (state.lastFailures.length - 1) + ' lainnya)' : ''), 'error');
-      } 
+        var shortDetail = failed.file + ': ' + friendlyErrorMessage(failed.error);
+        var moreTag = state.lastFailures.length > 1 ? (' (dan ' + (state.lastFailures.length - 1) + ' file lainnya)') : '';
+        var statusMsg = 'Ada ' + state.lastFailures.length + ' file yang gagal diproses — ' + shortDetail + moreTag;
+        if (el['work-status']) {
+          el['work-status'].textContent = statusMsg;
+          el['work-status'].classList.add('is-error');
+          el['work-status'].classList.remove('is-success');
+        }
+        showToast(shortDetail + moreTag, 'error');
+      }
       else { setStatus(state.results.length ? 'Selesai! Silakan periksa hasil di bawah.' : 'Pilih file untuk memulai.'); }
     }
   }
@@ -5191,7 +5230,7 @@
                   edgeRefinement: Number.isFinite(rbgEdgeRefinement) ? rbgEdgeRefinement : 35,
                   bgColor: rbgBgColor,
                   outputFormat: 'png',
-                  maxOutputDim: 2600
+                  maxOutputDim: getSafeRemoveBgMaxDim(false)
                 },
                 (function (base, span, idx, total) {
                   return function (pct, detail) {
@@ -5208,7 +5247,11 @@
               outputs.push(await removeBackgroundViaServerApi(state.files[rb], rbgSubject, 'transparent'));
             }
           } catch (e) {
-            state.lastFailures.push({ file: state.files[rb].name, error: e.message });
+            state.lastFailures.push({ file: state.files[rb].name, error: (e && e.message) ? e.message : String(e) });
+          }
+          // Give Android Chrome GC a brief breather between batch photos to prevent memory buildup
+          if (isRbgLocal && rb < state.files.length - 1) {
+            await delayMs(140);
           }
         }
       } else if (tool === 'images-pdf') {
@@ -5497,6 +5540,42 @@
   var rbgWorkerPending = {};
   var rbgWorkerSeq = 1;
 
+  function delayMs(ms) {
+    return new Promise(function (resolve) { setTimeout(resolve, ms); });
+  }
+
+  function getSafeRemoveBgMaxDim(isRetry) {
+    if (isRetry) return 1280;
+    var ua = (typeof navigator !== 'undefined' && navigator.userAgent) ? navigator.userAgent : '';
+    var isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(ua);
+    var mem = (typeof navigator !== 'undefined' && typeof navigator.deviceMemory === 'number')
+      ? navigator.deviceMemory
+      : (isMobile ? 4 : 8);
+    if (isMobile || mem <= 4) return 1600;
+    return 2048;
+  }
+
+  function isFatalRemoveBgError(err) {
+    if (err && err.fatal) return true;
+    var msg = String(err && err.message ? err.message : err || '').toLowerCase();
+    return (
+      msg.indexOf('out of memory') !== -1 ||
+      msg.indexOf('memori perangkat penuh') !== -1 ||
+      msg.indexOf('aborted') !== -1 ||
+      msg.indexOf('cannot enlarge memory') !== -1 ||
+      msg.indexOf('memory access out of bounds') !== -1 ||
+      msg.indexOf('allocation failed') !== -1 ||
+      msg.indexOf('bad_alloc') !== -1 ||
+      msg.indexOf('runtimeerror') !== -1 ||
+      msg.indexOf('rangeerror') !== -1 ||
+      msg.indexOf('webassembly') !== -1 ||
+      msg.indexOf('worker ai lokal terhenti') !== -1 ||
+      msg.indexOf('respons worker') !== -1 ||
+      msg.indexOf('terlalu lama') !== -1 ||
+      msg.indexOf('oom') !== -1
+    );
+  }
+
   function resetRemoveBgWorker(errMsg) {
     if (rbgWorkerInstance) {
       try { rbgWorkerInstance.terminate(); } catch (e) {}
@@ -5506,8 +5585,13 @@
     for (var i = 0; i < keys.length; i++) {
       var entry = rbgWorkerPending[keys[i]];
       delete rbgWorkerPending[keys[i]];
+      if (entry && entry.timer) {
+        try { clearTimeout(entry.timer); } catch (e) {}
+      }
       if (entry && entry.reject) {
-        entry.reject(new Error(errMsg || 'Worker AI lokal terhenti. Silakan coba lagi.'));
+        var fatalErr = new Error(errMsg || 'Worker AI lokal terhenti. Silakan coba lagi.');
+        fatalErr.fatal = true;
+        entry.reject(fatalErr);
       }
     }
   }
@@ -5521,7 +5605,7 @@
     try {
       worker = new Worker('./remove-bg/remove-bg-worker.js', { type: 'module' });
     } catch (e) {
-      throw new Error('Browser belum mendukung module Web Worker. Gunakan AI Cloud atau mode Cepat Lokal.');
+      throw new Error('Browser belum mendukung module Web Worker. Gunakan AI Cloud.');
     }
     worker.onmessage = function (event) {
       var msg = event.data || {};
@@ -5529,20 +5613,30 @@
       var entry = reqId ? rbgWorkerPending[reqId] : null;
       if (!entry) return;
       if (msg.type === 'progress') {
+        if (entry.resetTimer) entry.resetTimer();
         if (entry.onProgress) {
           entry.onProgress(Number(msg.percent || 0), String(msg.detail || 'Memproses gambar...'));
         }
         return;
       }
       delete rbgWorkerPending[reqId];
+      if (entry.timer) {
+        try { clearTimeout(entry.timer); } catch (e) {}
+      }
       if (msg.type === 'error') {
-        entry.reject(new Error(msg.message || 'Gagal memproses gambar dengan AI lokal.'));
+        var err = new Error(msg.message || 'Gagal memproses gambar dengan AI lokal.');
+        err.code = msg.code || '';
+        err.fatal = Boolean(msg.fatal || isFatalRemoveBgError(err));
+        if (err.fatal) {
+          resetRemoveBgWorker();
+        }
+        entry.reject(err);
       } else {
         entry.resolve(msg);
       }
     };
     worker.onerror = function (event) {
-      var reason = (event && event.message) ? event.message : 'Gagal memuat worker AI lokal.';
+      var reason = (event && event.message) ? event.message : 'Worker AI lokal terhenti karena keterbatasan memori perangkat.';
       resetRemoveBgWorker(reason);
     };
     worker.onmessageerror = function () {
@@ -5552,54 +5646,179 @@
     return worker;
   }
 
-  function callRemoveBgWorker(payload, transferList, onProgress) {
+  function callRemoveBgWorker(payload, transferList, onProgress, timeoutMs) {
     var worker = ensureRemoveBgWorker();
     var requestId = 'rbg_' + (rbgWorkerSeq++);
     var body = Object.assign({}, payload, { requestId: requestId });
+    var waitMs = timeoutMs || (payload && payload.type === 'remove-bg' ? 150000 : 20000);
     return new Promise(function (resolve, reject) {
-      rbgWorkerPending[requestId] = { resolve: resolve, reject: reject, onProgress: onProgress || null };
+      var entry = { resolve: resolve, reject: reject, onProgress: onProgress || null, timer: null, resetTimer: null };
+      var armTimer = function () {
+        if (entry.timer) {
+          try { clearTimeout(entry.timer); } catch (e) {}
+        }
+        entry.timer = setTimeout(function () {
+          if (!rbgWorkerPending[requestId]) return;
+          resetRemoveBgWorker('Proses AI lokal terlalu lama atau terhenti di perangkat ini.');
+        }, waitMs);
+      };
+      entry.resetTimer = armTimer;
+      rbgWorkerPending[requestId] = entry;
+      armTimer();
       try {
         worker.postMessage(body, transferList || []);
       } catch (e) {
         delete rbgWorkerPending[requestId];
+        if (entry.timer) {
+          try { clearTimeout(entry.timer); } catch (te) {}
+        }
         reject(e);
       }
     });
   }
 
   function getRemoveBgWorkerCapabilities() {
-    return callRemoveBgWorker({ type: 'capabilities' });
+    return callRemoveBgWorker({ type: 'capabilities' }, [], null, 20000);
   }
 
   function clearRemoveBgModelCache() {
-    return callRemoveBgWorker({ type: 'clear-cache' });
+    return callRemoveBgWorker({ type: 'clear-cache' }, [], null, 20000).finally(function () {
+      resetRemoveBgWorker();
+    });
+  }
+
+  function normalizeImageFileForLocalAi(file, maxDim) {
+    return new Promise(function (resolve, reject) {
+      var url = '';
+      var img = new Image();
+      var cleanup = function () {
+        if (url) {
+          try { URL.revokeObjectURL(url); } catch (e) {}
+          url = '';
+        }
+      };
+      var timer = setTimeout(function () {
+        cleanup();
+        reject(new Error('Gambar gagal dibaca oleh browser.'));
+      }, 15000);
+      img.onload = function () {
+        clearTimeout(timer);
+        var canvas = null;
+        try {
+          var ow = img.naturalWidth || img.width;
+          var oh = img.naturalHeight || img.height;
+          if (!ow || !oh) throw new Error('Dimensi gambar tidak valid.');
+          var cap = Math.max(512, Math.min(2048, Number(maxDim) || 1600));
+          var scale = Math.min(1, cap / Math.max(ow, oh));
+          var w = Math.max(1, Math.round(ow * scale));
+          var h = Math.max(1, Math.round(oh * scale));
+          canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          var ctx = canvas.getContext('2d');
+          if (!ctx) throw new Error('Gagal membuat kanvas sementara.');
+          ctx.drawImage(img, 0, 0, w, h);
+          canvas.toBlob(function (blob) {
+            cleanup();
+            if (canvas) { canvas.width = 0; canvas.height = 0; }
+            if (!blob) { reject(new Error('Gagal menormalkan gambar.')); return; }
+            blob.arrayBuffer().then(function (buf) {
+              resolve({ buffer: buf, mimeType: blob.type || 'image/png' });
+            }, reject);
+          }, 'image/png');
+        } catch (err) {
+          cleanup();
+          if (canvas) { canvas.width = 0; canvas.height = 0; }
+          reject(err);
+        }
+      };
+      img.onerror = function () {
+        clearTimeout(timer);
+        cleanup();
+        reject(new Error('Format gambar tidak dapat dibuka di browser ini (mungkin HEIC/Live Photo atau file rusak).'));
+      };
+      try {
+        url = URL.createObjectURL(file);
+        img.src = url;
+      } catch (e) {
+        clearTimeout(timer);
+        cleanup();
+        reject(e);
+      }
+    });
   }
 
   async function removeBackgroundWithLocalAi(file, opts, onProgress) {
     opts = opts || {};
-    var mimeType = (file.type && /^image\/(jpeg|jpg|png|webp)$/i.test(file.type))
+    var baseMimeType = (file.type && /^image\/(jpeg|jpg|png|webp|gif|bmp|avif|heic|heif)$/i.test(file.type))
       ? (file.type.toLowerCase() === 'image/jpg' ? 'image/jpeg' : file.type.toLowerCase())
-      : inferMimeTypeFromFilenameEs5(file.name, 'image/png');
-    var buffer = await readFileAsArrayBuffer(file);
-    var res = await callRemoveBgWorker(
-      {
-        type: 'remove-bg',
-        modelKey: opts.modelKey || 'modnet',
-        mimeType: mimeType,
-        buffer: buffer,
-        options: {
-          edgeRefinement: opts.edgeRefinement != null ? opts.edgeRefinement : 35,
-          guidedFilterEnabled: true,
-          removeSpeckles: true,
-          defringe: true,
-          bgColor: opts.bgColor || 'transparent',
-          outputFormat: opts.outputFormat || 'png',
-          maxOutputDim: opts.maxOutputDim || 2600
+      : inferMimeTypeFromFilenameEs5(file.name, 'image/jpeg');
+    var baseMaxDim = Number(opts.maxOutputDim) || getSafeRemoveBgMaxDim(false);
+    var lastErr = null;
+    var res = null;
+    var usedFallbackDecode = false;
+
+    for (var attempt = 0; attempt < 2; attempt++) {
+      var isRetry = attempt > 0;
+      var attemptMaxDim = isRetry ? Math.min(baseMaxDim, getSafeRemoveBgMaxDim(true)) : baseMaxDim;
+      var buffer;
+      var mimeType = baseMimeType;
+
+      try {
+        if (usedFallbackDecode) {
+          var normalized = await normalizeImageFileForLocalAi(file, attemptMaxDim);
+          buffer = normalized.buffer;
+          mimeType = normalized.mimeType;
+        } else {
+          // Always read a fresh ArrayBuffer per attempt because postMessage transfer detaches it
+          buffer = await readFileAsArrayBuffer(file);
         }
-      },
-      [buffer],
-      onProgress
-    );
+
+        res = await callRemoveBgWorker(
+          {
+            type: 'remove-bg',
+            modelKey: opts.modelKey || 'isnet-q8',
+            mimeType: mimeType,
+            buffer: buffer,
+            options: {
+              edgeRefinement: opts.edgeRefinement != null ? opts.edgeRefinement : 35,
+              guidedFilterEnabled: true,
+              removeSpeckles: true,
+              defringe: true,
+              bgColor: opts.bgColor || 'transparent',
+              outputFormat: opts.outputFormat || 'png',
+              maxOutputDim: attemptMaxDim
+            }
+          },
+          [buffer],
+          onProgress,
+          150000
+        );
+        lastErr = null;
+        break;
+      } catch (err) {
+        lastErr = err;
+        var canDecodeRetry = !isRetry && err && err.code === 'decode-failed';
+        var canFatalRetry = !isRetry && isFatalRemoveBgError(err);
+
+        if (canDecodeRetry) {
+          usedFallbackDecode = true;
+          if (onProgress) onProgress(5, 'Membaca ulang gambar dengan mode kompatibel...');
+          continue;
+        }
+        if (canFatalRetry) {
+          resetRemoveBgWorker();
+          if (onProgress) onProgress(6, 'Memulihkan mesin AI untuk mencoba ulang...');
+          await delayMs(350);
+          continue;
+        }
+        throw err;
+      }
+    }
+
+    if (lastErr || !res) {
+      throw lastErr || new Error('Gagal memproses gambar dengan AI lokal.');
+    }
 
     var outMime = res.mimeType || 'image/png';
     var outExt = outMime === 'image/webp' ? 'webp' : 'png';
@@ -5707,6 +5926,9 @@
   }
 
   function readFileAsArrayBuffer(file) {
+    if (file && typeof file.arrayBuffer === 'function') {
+      return file.arrayBuffer();
+    }
     return new Promise(function (resolve, reject) {
       var reader = new FileReader(); reader.onload = function () { resolve(reader.result); };
       reader.onerror = reject; reader.readAsArrayBuffer(file);
