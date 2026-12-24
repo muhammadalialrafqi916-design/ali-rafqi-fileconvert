@@ -3,7 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>AliDev File Studio — 3D Interactive Showcase</title>
+  <title>AliDev File Studio — Pengenalan Fitur 3D Interaktif</title>
+  <meta name="description" content="Pengenalan interaktif 3D untuk 20 alat pengolahan gambar, PDF, video, audio, dan arsip AliDev File Studio yang berjalan langsung di browser." />
+  <link rel="icon" type="image/svg+xml" href="app-icon.svg" />
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
@@ -76,6 +78,9 @@
       color: #ffffff; letter-spacing: -0.04em; flex-shrink: 0;
     }
 
+    .soft-button, .primary-btn {
+      text-decoration: none;
+    }
     .soft-button {
       position: relative; overflow: hidden; min-height: 38px; border-radius: 10px;
       border: 1px solid var(--border);
@@ -222,7 +227,7 @@
     .spot-fade.switching { opacity: 0; transform: translateY(8px); }
 
   </style>
-</head>
+<script src="/_aistudio-iframe.js?v=b4dec409"></script></head>
 <body>
 
   <div class="ambient-bg"></div>
@@ -259,9 +264,9 @@
         <button id="theme-toggle-btn" type="button" class="soft-button w-9 px-0" aria-label="Ganti tema">
           <i id="theme-icon" data-lucide="sun" class="w-4 h-4"></i>
         </button>
-        <button type="button" class="soft-button studio-nav-btn">
+        <a href="index.html" class="soft-button">
           <span>← Kembali ke Studio</span>
-        </button>
+        </a>
       </div>
     </div>
   </header>
@@ -272,7 +277,6 @@
     <div class="relative z-10 max-w-[1380px] w-full mx-auto grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
       <div class="lg:col-span-5 reveal">
         <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full mint-badge dm-mono text-[11px] font-medium mb-5">
-          <span class="w-1.5 h-1.5 rounded-full bg-current"></span>
           <span>Pemrosesan lokal · Tanpa unggah server</span>
         </div>
         <h1 class="text-4xl sm:text-5xl xl:text-6xl font-extrabold tracking-tight leading-[1.06] mb-5" style="color: var(--text);">
@@ -280,7 +284,7 @@
           <span style="color: var(--purple);">Tanpa server.</span>
         </h1>
         <p class="text-sm sm:text-base leading-relaxed mb-7 max-w-md" style="color: var(--text-2);">
-          Dua puluh instrumen gambar, PDF, video, dan arsip yang berjalan langsung di peramban. Cepat, presisi, dan setiap file Anda tetap berada di perangkat.
+          Dua puluh alat gambar, PDF, video, dan arsip yang berjalan langsung di browser. Cepat, rapi, dan setiap file tetap aman di perangkat Anda.
         </p>
         <div class="flex flex-wrap items-center gap-3">
           <a href="#spotlight" class="primary-btn">
@@ -349,6 +353,9 @@
                 <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
                 <span>Putar 360°</span>
               </button>
+              <a id="spot-use-btn" href="index.html?tool=image-to-text" class="soft-button">
+                <span>Pakai Alat →</span>
+              </a>
             </div>
             <div class="flex items-center justify-between pt-4 border-t" style="border-color: var(--border);">
               <button id="spot-prev-btn" type="button" class="soft-button">← Prev</button>
@@ -394,7 +401,6 @@
     <div class="max-w-[1380px] mx-auto studio-panel rounded-3xl p-8 sm:p-12 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
       <div class="lg:col-span-7 reveal">
         <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full mint-badge dm-mono text-[11px] mb-5">
-          <span>●</span>
           <span>Privasi tanpa kompromi</span>
         </div>
         <h2 class="text-3xl sm:text-4xl font-extrabold tracking-tight mb-4" style="color: var(--text);">Kerja lebih tenang. Data tetap milik Anda.</h2>
@@ -402,10 +408,10 @@
           Tidak ada antrean unggah, tidak ada kompresi paksa dari server pihak ketiga. Buka studio dan selesaikan pekerjaan Anda seketika.
         </p>
         <div class="flex flex-wrap gap-3">
-          <button type="button" class="primary-btn studio-nav-btn">
+          <a href="index.html" class="primary-btn">
             <span>Masuk ke Studio</span>
             <i data-lucide="arrow-right" class="w-4 h-4"></i>
-          </button>
+          </a>
           <button id="scroll-top-btn" type="button" class="soft-button"><span>↑ Kembali ke Atas</span></button>
         </div>
       </div>
@@ -418,8 +424,9 @@
     <footer class="max-w-[1380px] mx-auto mt-10 pt-6 border-t flex flex-col sm:flex-row items-center justify-between gap-4 text-xs" style="border-color: var(--border); color: var(--muted);">
       <span class="dm-mono">© 2026 AliDev File Studio · Muhammad Ali Al Rafqi</span>
       <div class="flex items-center gap-5 font-semibold">
-        <a href="#penutup" class="hover:text-[#6553e8] transition-colors">Privacy Policy</a>
-        <a href="#penutup" class="hover:text-[#6553e8] transition-colors">Terms of Service</a>
+        <a href="index.html" class="hover:text-[#6553e8] transition-colors">Studio Utama</a>
+        <a href="privacy.html" class="hover:text-[#6553e8] transition-colors">Privacy Policy</a>
+        <a href="terms.html" class="hover:text-[#6553e8] transition-colors">Terms of Service</a>
       </div>
     </footer>
   </section>
@@ -448,9 +455,9 @@
               <i data-lucide="play" class="w-4 h-4"></i>
               <span>Mainkan Aksi</span>
             </button>
-            <button type="button" class="soft-button w-full studio-nav-btn">
+            <a id="modal-use-btn" href="index.html" class="soft-button w-full">
               <span>Pakai Alat Ini →</span>
-            </button>
+            </a>
           </div>
         </div>
       </div>
@@ -473,20 +480,20 @@
     const TOOLS = [
       { id: 'images', cat: 'image', catLabel: 'Gambar & AI', title: 'Ubah format, pangkas, & ukuran gambar', desc: 'JPG, PNG, WebP, resolusi, size', detail: 'Foto pemandangan berbingkai aluminium dengan 4 siku crop L-shape yang bergerak menyempit, ditemani 3 kartu format JPG, PNG, dan WebP.', icon: 'crop', bg: '#dff7f3', fg: '#0f766e' },
       { id: 'remove-bg', cat: 'image', catLabel: 'Gambar & AI', title: 'Hapus Latar Belakang', desc: 'Ubah latar jadi transparan atau solid', detail: 'Siluet potret 3D (kepala & bahu) di depan bidang transparan checkerboard. Saat aksi dipicu, lembaran background langit terkelupas ke belakang oleh kuas ajaib.', icon: 'grid', bg: '#e6e0ff', fg: '#5b42e8' },
-      { id: 'heic-to-image', cat: 'image', catLabel: 'Gambar & AI', title: 'HEIC ke JPG/PNG/WebP', desc: 'Ubah format foto iPhone instan', detail: 'Kamera digital 3D berlabel HEIC menembakkan cahayanya melewati prisma optik kaca lalu memecahnya menjadi 3 foto JPG, PNG, dan WebP.', icon: 'camera', bg: '#e0f2fe', fg: '#0369a1' },
+      { id: 'heic-to-image', cat: 'image', catLabel: 'Gambar & AI', title: 'HEIC ke JPG/PNG/WebP', desc: 'Ubah format foto HEIC instan', detail: 'Kamera digital 3D berlabel HEIC memancarkan cahayanya melewati prisma optik kaca lalu memecahnya menjadi 3 foto JPG, PNG, dan WebP.', icon: 'camera', bg: '#e0f2fe', fg: '#0369a1' },
       { id: 'image-to-text', cat: 'image', catLabel: 'Gambar & AI', title: 'Scan Teks / OCR', desc: 'Ekstrak teks dari foto atau scan', detail: 'Dokumen foto dengan viewfinder 4 sudut dipindai laser ungu naik-turun, dan tepat di belakang laser muncul balok baris teks 3D hasil ekstraksi.', icon: 'scan-text', bg: '#ede9fe', fg: '#6d28d9' },
       { id: 'pdf-images', cat: 'pdf', catLabel: 'PDF', title: 'PDF ke gambar', desc: 'PDF menjadi JPG/PNG', detail: 'Bundel halaman PDF merah membuka kipas lalu melepaskan 3 kartu foto polaroid berilustrasi lengkap.', icon: 'images', bg: '#fee2e2', fg: '#b91c1c' },
       { id: 'pdf-word', cat: 'pdf', catLabel: 'PDF', title: 'PDF ke Word', desc: 'Ubah jadi file Word (DOCX)', detail: 'Halaman PDF merah berputar 180° menjadi dokumen Word biru bertanda W lengkap dengan susunan baris teks.', icon: 'file-text', bg: '#fef3c7', fg: '#b45309' },
       { id: 'compress-pdf', cat: 'pdf', catLabel: 'PDF', title: 'Kompres PDF', desc: 'Preset atau target ukuran', detail: 'Tumpukan dokumen PDF tebal di antara 2 pelat baja hidrolik bertiang 4; piston atas menekan tumpukan menjadi rapat dan tipis.', icon: 'minimize-2', bg: '#ffe4e6', fg: '#be123c' },
       { id: 'images-pdf', cat: 'pdf', catLabel: 'PDF', title: 'Gambar ke PDF', desc: 'Beberapa gambar, satu PDF', detail: 'Empat foto Polaroid berwarna yang tersebar tertarik menyatu rapat lalu terbungkus sampul jilid PDF rapi.', icon: 'file-plus', bg: '#e0e7ff', fg: '#4338ca' },
-      { id: 'documents', cat: 'pdf', catLabel: 'PDF', title: 'Dokumen teks ke PDF', desc: 'TXT atau DOCX sederhana', detail: 'Model 3D asli office_notepads dari Poly Haven dipadukan dengan kartu output TXT ke PDF di sampingnya.', icon: 'notebook-pen', bg: '#fef9c3', fg: '#a16207' },
+      { id: 'documents', cat: 'pdf', catLabel: 'PDF', title: 'Dokumen teks ke PDF', desc: 'TXT atau DOCX sederhana', detail: 'Buku catatan dan dokumen teks TXT atau DOCX yang siap diubah langsung menjadi file PDF siap cetak dan bagikan.', icon: 'notebook-pen', bg: '#fef9c3', fg: '#a16207' },
       { id: 'merge-pdf', cat: 'pdf', catLabel: 'PDF', title: 'Gabungkan PDF', desc: 'Susun beberapa PDF', detail: 'Tiga dokumen bernomor (01, 02, 03) meluncur menyatu rapat dan langsung dijepit oleh klip binder logam dari atas.', icon: 'files', bg: '#ede9fe', fg: '#5b21b6' },
       { id: 'organize-pdf', cat: 'pdf', catLabel: 'PDF', title: 'Pisah & Atur Halaman PDF', desc: 'Urutkan, putar, hapus, sisip', detail: 'Empat halaman PDF bernomor (01–04) berdiri sejajar. Klik Mainkan Aksi untuk memutar halaman 02 90° dan menukar posisi 03 dengan 04.', icon: 'layout-grid', bg: '#fce7f3', fg: '#be185d' },
       { id: 'watermark-pdf', cat: 'pdf', catLabel: 'PDF', title: 'Watermark ke PDF', desc: 'Tambahkan teks/gambar tanda air', detail: 'Stempel tangan kayu & kuningan 3D turun menekan dokumen PDF dan meninggalkan cap semi-transparan CONFIDENTIAL.', icon: 'stamp', bg: '#ffedd5', fg: '#c2410c' },
       { id: 'protect-pdf', cat: 'pdf', catLabel: 'PDF', title: 'Lindungi PDF', desc: 'Kunci PDF dengan kata sandi', detail: 'Dokumen PDF terlindung dengan gembok titanium di depan dan cincin perisai ungu yang mengunci rapat.', icon: 'lock', bg: '#fef3c7', fg: '#92400e' },
       { id: 'unlock-pdf', cat: 'pdf', catLabel: 'PDF', title: 'Unlock PDF', desc: 'Hapus kata sandi dari file PDF', detail: 'Gembok baja besar di depan dokumen PDF melompat terbuka 50° dan memancarkan pendar mint terang.', icon: 'unlock', bg: '#dcfce7', fg: '#166534' },
-      { id: 'sign-pdf', cat: 'pdf', catLabel: 'PDF', title: 'Tanda Tangani PDF', desc: 'Bubuhkan tanda tangan digital', detail: 'Model 3D asli clipboard dari Poly Haven menopang halaman kontrak saat pena stylus emas-ungu menggambar tanda tangan digital.', icon: 'pen-tool', bg: '#e0e7ff', fg: '#3730a3' },
-      { id: 'video-audio', cat: 'media', catLabel: 'Video & Audio', title: 'Video ke MP3', desc: 'Ekstrak lagu dari MP4', detail: 'Clapperboard film 3D bergaris hitam-putih yang mengatup sambil memancarkan 6 batang equalizer audio emas.', icon: 'music', bg: '#fef08a', fg: '#854d0e' },
+      { id: 'sign-pdf', cat: 'pdf', catLabel: 'PDF', title: 'Tanda Tangani PDF', desc: 'Bubuhkan tanda tangan digital', detail: 'Papan klip 3D menopang halaman kontrak saat pena stylus emas-ungu menggambar tanda tangan digital langsung di atas dokumen.', icon: 'pen-tool', bg: '#e0e7ff', fg: '#3730a3' },
+      { id: 'video-audio', cat: 'media', catLabel: 'Video & Audio', title: 'Video ke MP3', desc: 'Ekstrak suara dari MP4', detail: 'Clapperboard film 3D bergaris hitam-putih yang mengatup sambil memancarkan 6 batang equalizer audio emas.', icon: 'music', bg: '#fef08a', fg: '#854d0e' },
       { id: 'crop-video', cat: 'media', catLabel: 'Video & Audio', title: 'Pangkas Area Video', desc: 'Potong area/resolusi MP4/WebM', detail: 'Layar video 16:9 lengkap dengan timeline scrubber & tombol play yang dikerucutkan oleh 4 siku crop logam.', icon: 'scissors', bg: '#fde68a', fg: '#92400e' },
       { id: 'create-zip', cat: 'archive', catLabel: 'Arsip & Privasi', title: 'Buat File ZIP', desc: 'Kemas banyak file jadi arsip', detail: 'Kotak arsip ZIP dengan ritsleting logam; file PDF, IMG, dan MP3 meluncur masuk lalu tutup kotak menutup rapat.', icon: 'folder-archive', bg: '#e0f2fe', fg: '#075985' },
       { id: 'extract-zip', cat: 'archive', catLabel: 'Arsip & Privasi', title: 'Buka & Ekstrak ZIP', desc: 'Urai isi file arsip dengan cepat', detail: 'Tutup kotak arsip ZIP terangkat membuka dan mengeluarkan 3 kartu file berlabel (IMG, PDF, MP3) melayang rapi.', icon: 'folder-open', bg: '#cffafe', fg: '#155e75' },
@@ -513,7 +520,11 @@
           </div>
         </button>
       `).join('');
-  
+      if (window.lucide && typeof lucide.createIcons === 'function') lucide.createIcons();
+      grid.querySelectorAll('.tool-card').forEach((c) => c.addEventListener('click', () => openInspector(c.dataset.toolId)));
+    }
+    renderCards('all');
+
     // Apple Control Center Cursor-Tracking Glow on Buttons & Cards
     document.addEventListener('pointermove', (e) => {
       const target = e.target.closest('.soft-button, .primary-btn, .filter-pill, .tool-card');
@@ -541,11 +552,6 @@
     }, { threshold: 0.1 });
     document.querySelectorAll('.reveal').forEach((el) => revealObs.observe(el));
 
-    lucide.createIcons();
-      grid.querySelectorAll('.tool-card').forEach((c) => c.addEventListener('click', () => openInspector(c.dataset.toolId)));
-    }
-    renderCards('all');
-
     document.querySelectorAll('.filter-pill').forEach((p) => {
       p.addEventListener('click', () => {
         document.querySelectorAll('.filter-pill').forEach((x) => x.classList.remove('active'));
@@ -554,10 +560,22 @@
       });
     });
 
+    const STUDIO_THEME_KEY = 'aliRafqiFileStudio.theme.v1';
+    function applyShowcaseTheme(isLight) {
+      document.documentElement.classList.toggle('light', isLight);
+      const icon = document.getElementById('theme-icon');
+      if (icon) icon.setAttribute('data-lucide', isLight ? 'moon' : 'sun');
+      if (window.lucide && typeof lucide.createIcons === 'function') lucide.createIcons();
+    }
+    try {
+      const savedTheme = localStorage.getItem(STUDIO_THEME_KEY);
+      if (savedTheme === 'light') applyShowcaseTheme(true);
+    } catch (e) {}
+
     document.getElementById('theme-toggle-btn').addEventListener('click', () => {
-      const isLight = document.documentElement.classList.toggle('light');
-      document.getElementById('theme-icon').setAttribute('data-lucide', isLight ? 'moon' : 'sun');
-      lucide.createIcons();
+      const isLight = !document.documentElement.classList.contains('light');
+      applyShowcaseTheme(isLight);
+      try { localStorage.setItem(STUDIO_THEME_KEY, isLight ? 'light' : 'dark'); } catch (e) {}
     });
 
     let toastTimer = null;
@@ -569,7 +587,6 @@
       toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
     }
     document.getElementById('scroll-top-btn').addEventListener('click', () => window.scrollTo({ top: 0, behavior: 'smooth' }));
-    document.querySelectorAll('.studio-nav-btn').forEach((b) => b.addEventListener('click', () => showToast('Siap diarahkan ke index.html di repo GitHub kamu.')));
 
     // =========================================================================
     // CANVAS TEXTURE GENERATORS (Real Readable Graphics for Every Tool!)
@@ -1202,6 +1219,17 @@
       return root;
     }
 
+    function detectSoftwareGl(renderer) {
+      try {
+        const gl = renderer.getContext();
+        const dbg = gl && gl.getExtension('WEBGL_debug_renderer_info');
+        const name = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '') : String(gl.getParameter(gl.RENDERER) || '');
+        return /SwiftShader|Software|llvmpipe/i.test(name);
+      } catch (e) {
+        return false;
+      }
+    }
+
     function createStudioRenderer(canvas) {
       const r = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
       r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -1277,6 +1305,8 @@
       document.getElementById('spot-category').textContent = meta.catLabel;
       document.getElementById('spot-title').textContent = meta.title;
       document.getElementById('spot-desc').textContent = meta.detail;
+      const spotUseBtn = document.getElementById('spot-use-btn');
+      if (spotUseBtn) spotUseBtn.href = 'index.html?tool=' + encodeURIComponent(meta.id);
       document.querySelectorAll('.step-dot').forEach((d, i) => d.classList.toggle('active', i === currentSpotIdx));
       while (spotPivot.children.length) spotPivot.remove(spotPivot.children[0]);
       activeSpotObj = createToolObject(meta.id);
@@ -1303,9 +1333,12 @@
 
     function openInspector(id) {
       const meta = TOOLS.find((t) => t.id === id);
+      if (!meta) return;
       document.getElementById('modal-cat').textContent = meta.catLabel;
       document.getElementById('modal-title').textContent = meta.title;
       document.getElementById('modal-desc').textContent = meta.detail;
+      const modalUseBtn = document.getElementById('modal-use-btn');
+      if (modalUseBtn) modalUseBtn.href = 'index.html?tool=' + encodeURIComponent(meta.id);
       while (modalPivot.children.length) modalPivot.remove(modalPivot.children[0]);
       activeModalObj = createToolObject(id);
       modalPivot.add(activeModalObj);
@@ -1375,24 +1408,49 @@
       document.getElementById('preloader').classList.add('done');
     });
 
+    const isSoftwareGl = detectSoftwareGl(heroRenderer);
+    if (isSoftwareGl) {
+      [heroRenderer, spotRenderer, modalRenderer, outroRenderer].forEach((r) => r.setPixelRatio(1));
+      resizeAll();
+    }
+
+    function isElNearViewport(elem) {
+      if (isSoftwareGl) {
+        const rect = elem.getBoundingClientRect();
+        return rect.bottom > -200 && rect.top < window.innerHeight + 200;
+      }
+      return true;
+    }
+
     const isReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const clock = new THREE.Clock();
+    function scheduleNextFrame() {
+      if (isSoftwareGl) {
+        setTimeout(() => requestAnimationFrame(animate), 80);
+      } else {
+        requestAnimationFrame(animate);
+      }
+    }
     function animate() {
-      requestAnimationFrame(animate);
+      scheduleNextFrame();
       const t = clock.getElapsedTime();
 
-      heroState.rotX += ((heroState.tRotX ?? heroState.rotX) - heroState.rotX) * 0.09;
-      heroState.rotY += ((heroState.tRotY ?? heroState.rotY) - heroState.rotY) * 0.09;
-      heroPivot.rotation.y = heroState.rotY + (isReducedMotion ? 0 : Math.sin(t * 0.28) * 0.08);
-      heroPivot.rotation.x = heroState.rotX;
-      heroRenderer.render(heroScene, heroCamera);
+      if (isElNearViewport(heroCanvas)) {
+        heroState.rotX += ((heroState.tRotX ?? heroState.rotX) - heroState.rotX) * 0.09;
+        heroState.rotY += ((heroState.tRotY ?? heroState.rotY) - heroState.rotY) * 0.09;
+        heroPivot.rotation.y = heroState.rotY + (isReducedMotion ? 0 : Math.sin(t * 0.28) * 0.08);
+        heroPivot.rotation.x = heroState.rotX;
+        heroRenderer.render(heroScene, heroCamera);
+      }
 
-      spotState.rotX += ((spotState.tRotX ?? spotState.rotX) - spotState.rotX) * 0.1;
-      spotState.rotY += ((spotState.tRotY ?? spotState.rotY) - spotState.rotY) * 0.1;
-      spotPivot.rotation.y = spotState.rotY + (isReducedMotion ? 0 : Math.sin(t * 0.4) * 0.25);
-      spotPivot.rotation.x = spotState.rotX;
-      if (activeSpotObj) activeSpotObj.userData.update(t);
-      spotRenderer.render(spotScene, spotCamera);
+      if (isElNearViewport(spotCanvas)) {
+        spotState.rotX += ((spotState.tRotX ?? spotState.rotX) - spotState.rotX) * 0.1;
+        spotState.rotY += ((spotState.tRotY ?? spotState.rotY) - spotState.rotY) * 0.1;
+        spotPivot.rotation.y = spotState.rotY + (isReducedMotion ? 0 : Math.sin(t * 0.4) * 0.25);
+        spotPivot.rotation.x = spotState.rotX;
+        if (activeSpotObj) activeSpotObj.userData.update(t);
+        spotRenderer.render(spotScene, spotCamera);
+      }
 
       if (modal.classList.contains('open')) {
         modalState.rotX += ((modalState.tRotX ?? modalState.rotX) - modalState.rotX) * 0.1;
@@ -1403,12 +1461,14 @@
         modalRenderer.render(modalScene, modalCamera);
       }
 
-      outroState.rotX += ((outroState.tRotX ?? outroState.rotX) - outroState.rotX) * 0.09;
-      outroState.rotY += ((outroState.tRotY ?? outroState.rotY) - outroState.rotY) * 0.09;
-      outroPivot.rotation.y = outroState.rotY + (isReducedMotion ? 0 : Math.sin(t * 0.5) * 0.24);
-      outroPivot.rotation.x = outroState.rotX + (isReducedMotion ? 0 : Math.cos(t * 0.4) * 0.05);
-      if (adLogo3D.userData.ring) adLogo3D.userData.ring.rotation.z = t * 0.35;
-      outroRenderer.render(outroScene, outroCamera);
+      if (isElNearViewport(outroCanvas)) {
+        outroState.rotX += ((outroState.tRotX ?? outroState.rotX) - outroState.rotX) * 0.09;
+        outroState.rotY += ((outroState.tRotY ?? outroState.rotY) - outroState.rotY) * 0.09;
+        outroPivot.rotation.y = outroState.rotY + (isReducedMotion ? 0 : Math.sin(t * 0.5) * 0.24);
+        outroPivot.rotation.x = outroState.rotX + (isReducedMotion ? 0 : Math.cos(t * 0.4) * 0.05);
+        if (adLogo3D.userData.ring) adLogo3D.userData.ring.rotation.z = t * 0.35;
+        outroRenderer.render(outroScene, outroCamera);
+      }
     }
     animate();
   </script>
