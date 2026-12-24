@@ -95,6 +95,7 @@ h2 { margin-bottom: .7rem; font-size: clamp(1.65rem, 3vw, 2.25rem); }
 .soft-button { display: inline-flex; align-items: center; gap: .5rem; padding: .45rem .7rem; border-radius: 10px; }
 .history-count { display: grid; place-items: center; min-width: 18px; height: 18px; padding: 0 .2rem; border-radius: 6px; color: white; background: var(--purple); font-family: "DM Mono", monospace; font-size: .6rem; }
 .install-app-button { white-space: nowrap; }
+.header-tour-btn { min-height: 34px; padding: .35rem .6rem; font-size: .69rem; gap: .38rem; text-decoration: none; }
 .profile-button { display: flex; align-items: center; gap: .45rem; padding: .3rem .45rem .3rem .3rem; border-radius: 10px; }
 .profile-avatar, .large-avatar { display: grid; place-items: center; border-radius: 50%; color: #292344; background: var(--mint); font-weight: 800; }
 .profile-avatar { width: 27px; height: 27px; font-size: .67rem; }
@@ -1210,8 +1211,60 @@ body.dark-theme { --ink: #f1eff8; --ink-soft: #d3cedf; --muted: #aaa5bb; --paper
   flex-wrap: wrap;
   gap: 1rem;
 }
-.dark-theme .landing-feature-card {
+.landing-tour-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .85rem 1.25rem;
+  padding: .85rem 1.1rem;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, .72);
+}
+.landing-tour-bar p {
+  margin: 0;
+  font-size: .78rem;
+  line-height: 1.5;
+  color: var(--ink-soft);
+}
+.landing-tour-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: .4rem;
+  min-height: 32px;
+  padding: .38rem .78rem;
+  border: 1px solid rgba(101, 83, 232, .28);
+  border-radius: 8px;
+  color: var(--purple);
+  background: var(--purple-wash);
+  font-size: .72rem;
+  font-weight: 800;
+  white-space: nowrap;
+  transition: transform .16s ease, background .16s ease, border-color .16s ease;
+}
+.landing-tour-btn:hover {
+  transform: translateY(-1px);
+  border-color: var(--purple);
+  background: var(--purple);
+  color: #fff;
+}
+.dark-theme .landing-feature-card,
+.dark-theme .landing-tour-bar {
   background: rgba(33, 30, 54, .86);
+}
+.dark-theme .landing-tour-bar p {
+  color: var(--ink-soft);
+}
+.dark-theme .landing-tour-btn {
+  color: #c8c0ff;
+  border-color: #4f468c;
+  background: #2b2650;
+}
+.dark-theme .landing-tour-btn:hover {
+  border-color: var(--purple);
+  background: var(--purple);
+  color: #fff;
 }
 @media (max-width: 900px) {
   .landing-features-grid {
@@ -1225,9 +1278,14 @@ body.dark-theme { --ink: #f1eff8; --ink-soft: #d3cedf; --muted: #aaa5bb; --paper
   .landing-overview {
     margin-top: 2.5rem;
     padding-top: 2rem;
+    gap: 1.6rem;
   }
   .landing-features-grid {
     grid-template-columns: 1fr;
+  }
+  .landing-tour-bar {
+    padding: .8rem .95rem;
+    gap: .65rem;
   }
 }
 
