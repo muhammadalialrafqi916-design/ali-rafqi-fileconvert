@@ -12,6 +12,7 @@
   var SESSION_ONLY_KEY = 'aliRafqiFileStudio.sessionOnly.v1';
   var SESSION_ALIVE_KEY = 'aliRafqiFileStudio.sessionAlive.v1';
   var AUTH_GUARD_KEY = 'aliRafqiFileStudio.authGuard.v1';
+  var PENDING_TOOL_KEY = 'aliRafqiFileStudio.pendingTool.v1';
   var PDF_WORKER_URL = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
   var MAX_FILE_SIZE = 80 * 1024 * 1024;
   var MAX_TOTAL_SIZE = 200 * 1024 * 1024;
@@ -205,9 +206,58 @@
     bindAiSummarizeEvents(); // Binding fitur khusus AI Sumarice
     configurePdfWorker();
     initializePwa();
+    captureRequestedToolOnBoot();
     checkPendingPwaShareOnBoot();
     initializeApplication();
   });
+
+  function isValidToolName(toolName) {
+    return typeof toolName === 'string' && Object.prototype.hasOwnProperty.call(tools, toolName);
+  }
+
+  function captureRequestedToolOnBoot() {
+    try {
+      var u = new URL(window.location.href);
+      var reqTool = String(u.searchParams.get('tool') || '').trim();
+      if (reqTool && isValidToolName(reqTool)) {
+        localStorage.setItem(PENDING_TOOL_KEY, JSON.stringify({ tool: reqTool, at: Date.now() }));
+      }
+    } catch (e) {}
+  }
+
+  function consumePendingRequestedTool() {
+    var chosen = '';
+    try {
+      var u = new URL(window.location.href);
+      var urlTool = String(u.searchParams.get('tool') || '').trim();
+      if (urlTool && isValidToolName(urlTool)) {
+        chosen = urlTool;
+        u.searchParams.delete('tool');
+        window.history.replaceState({}, document.title, u.pathname + u.search + u.hash);
+      }
+    } catch (e) {}
+    try {
+      var raw = localStorage.getItem(PENDING_TOOL_KEY);
+      localStorage.removeItem(PENDING_TOOL_KEY);
+      if (!chosen && raw) {
+        var parsed = JSON.parse(raw);
+        if (parsed && isValidToolName(parsed.tool) && (Date.now() - Number(parsed.at || 0)) < 15 * 60 * 1000) {
+          chosen = parsed.tool;
+        }
+      }
+    } catch (e) {}
+    return chosen || 'images';
+  }
+
+  function focusRequestedToolIfAny(toolName) {
+    if (!toolName || toolName === 'images') return;
+    setTimeout(function () {
+      var target = document.querySelector('#converter-view .workbench') || document.querySelector('.workbench');
+      if (target && typeof target.scrollIntoView === 'function') {
+        target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    }, 120);
+  }
 
   function isDesktopVideoStudioSupported() {
     var width = window.innerWidth || document.documentElement.clientWidth || 1280;
@@ -2432,7 +2482,9 @@
     applyUserToUi();
     if (el['auth-screen']) el['auth-screen'].hidden = true;
     if (el['studio-shell']) el['studio-shell'].hidden = false;
-    selectTool('images');
+    var targetTool = consumePendingRequestedTool();
+    selectTool(targetTool);
+    focusRequestedToolIfAny(targetTool);
     consumePendingPwaShareIfLoggedIn();
     showToast('Selamat datang, ' + userRecord.displayName + '!', 'success');
   }
@@ -2495,7 +2547,9 @@
     applyUserToUi();
     if (el['auth-screen']) el['auth-screen'].hidden = true;
     if (el['studio-shell']) el['studio-shell'].hidden = false;
-    selectTool('images');
+    var targetTool = consumePendingRequestedTool();
+    selectTool(targetTool);
+    focusRequestedToolIfAny(targetTool);
     consumePendingPwaShareIfLoggedIn();
   }
 
