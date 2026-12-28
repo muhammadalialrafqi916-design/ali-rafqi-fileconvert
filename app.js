@@ -305,7 +305,7 @@
 
   function cacheElements() {
     [
-      'auth-screen', 'studio-shell', 'auth-form', 'auth-kicker', 'auth-heading', 'auth-description', 'auth-message',
+      'auth-screen', 'studio-shell', 'auth-form', 'auth-kicker', 'auth-heading', 'auth-message',
       'auth-submit', 'auth-submit-label', 'switch-auth-mode', 'switch-copy', 'display-name', 'username', 'password',
       'auth-website', 'auth-turnstile', 'google-signin-btn', 'google-signin-label',
       'share-pending-auth-banner', 'share-pending-auth-text', 'share-received-banner', 'share-received-title', 'share-received-detail', 'share-switch-removebg', 'share-dismiss-banner',
@@ -2167,7 +2167,6 @@
     var isReg = mode === 'register';
 
     if (el['auth-heading']) el['auth-heading'].textContent = isReg ? 'Buat Akun Baru' : 'Masuk ke Studio';
-    if (el['auth-description']) el['auth-description'].textContent = isReg ? 'Akun siap digunakan dan tersimpan aman.' : 'Masuk 1 klik dengan Google atau gunakan akun email Anda.';
     if (el['auth-submit-label']) el['auth-submit-label'].textContent = isReg ? 'Buat Akun Baru' : 'Masuk ke Studio';
     if (el['auth-kicker']) el['auth-kicker'].textContent = isReg ? 'SUDAH PUNYA AKUN?' : 'SELAMAT DATANG';
     
