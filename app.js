@@ -13,6 +13,10 @@
   var SESSION_ALIVE_KEY = 'aliRafqiFileStudio.sessionAlive.v1';
   var AUTH_GUARD_KEY = 'aliRafqiFileStudio.authGuard.v1';
   var PENDING_TOOL_KEY = 'aliRafqiFileStudio.pendingTool.v1';
+  var DEVICE_SESSION_VER_KEY = 'aliRafqiFileStudio.sessionVersion.v1';
+  var FORCE_LOGOUT_SYNC_KEY = 'aliRafqiFileStudio.forceLogout.v1';
+  var AUTH_BROADCAST_CHANNEL = 'alidev_auth_sync_v1';
+  var SESSION_CHECK_INTERVAL_MS = 20000;
   var PDF_WORKER_URL = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
   var MAX_FILE_SIZE = 80 * 1024 * 1024;
   var MAX_TOTAL_SIZE = 200 * 1024 * 1024;
@@ -32,6 +36,13 @@
   var authLockedUntil = 0;
   var shareTimestamps = [];
   var shareDedupCache = Object.create(null);
+  var sessionSyncChannel = null;
+  var authBroadcastChannel = null;
+  var sessionCheckIntervalId = null;
+  var activeSessionUserId = '';
+  var activeSessionVersion = 0;
+  var isForcingLogout = false;
+  var isCheckingRemoteSession = false;
 
   function loadPersistedAuthGuard(now) {
     try {
@@ -88,16 +99,19 @@
     aiProcessing: false
   };
 
+  var ALL_IMAGE_EXTENSIONS = ['jpg', 'jpeg', 'jfif', 'pjpeg', 'pjp', 'png', 'webp', 'gif', 'bmp', 'avif', 'ico', 'heic', 'heif', 'tif', 'tiff', 'svg'];
+  var ALL_IMAGE_ACCEPT = 'image/*,.jpg,.jpeg,.jfif,.pjpeg,.pjp,.png,.webp,.gif,.bmp,.avif,.ico,.heic,.heif,.tif,.tiff,.svg';
+
   var tools = {
     images: {
-      marker: 'GAMBAR', title: 'Ubah, Perkecil & Pangkas Gambar', description: 'Ubah format, perkecil ukuran (KB/MB), atau pangkas rasio gambar JPG, PNG, WebP.',
-      dropTitle: 'Tarik gambar ke sini', requirements: 'atau pilih dari perangkat · JPG, PNG, WebP · maksimal 15 file',
-      accept: 'image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp', extensions: ['jpg', 'jpeg', 'png', 'webp'], maxFiles: 15, runLabel: 'Proses Gambar'
+      marker: 'GAMBAR', title: 'Ubah, Perkecil & Pangkas Gambar', description: 'Ubah format, perkecil ukuran (KB/MB), atau pangkas rasio semua jenis foto/gambar.',
+      dropTitle: 'Tarik gambar ke sini', requirements: 'atau pilih dari perangkat · Semua format gambar · maksimal 15 file',
+      accept: ALL_IMAGE_ACCEPT, extensions: ALL_IMAGE_EXTENSIONS, acceptsAllImages: true, maxFiles: 15, runLabel: 'Proses Gambar'
     },
     'remove-bg': {
       marker: 'HAPUS LATAR BELAKANG', title: 'Hapus Latar Belakang', description: 'Hilangkan latar belakang foto, logo, atau screenshot menjadi PNG transparan atau warna solid.',
-      dropTitle: 'Tarik gambar atau screenshot ke sini', requirements: 'atau pilih dari perangkat · JPG, PNG, WebP · maksimal 5 file',
-      accept: 'image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp', extensions: ['jpg', 'jpeg', 'png', 'webp'], maxFiles: 5, runLabel: 'Hapus Latar Belakang'
+      dropTitle: 'Tarik gambar atau screenshot ke sini', requirements: 'atau pilih dari perangkat · Semua format gambar · maksimal 5 file',
+      accept: ALL_IMAGE_ACCEPT, extensions: ALL_IMAGE_EXTENSIONS, acceptsAllImages: true, maxFiles: 5, runLabel: 'Hapus Latar Belakang'
     },
     'pdf-images': {
       marker: 'PDF → GAMBAR', title: 'PDF ke gambar', description: 'Render halaman PDF menjadi gambar PNG atau JPG.',
@@ -116,8 +130,8 @@
     },
     'images-pdf': {
       marker: 'GAMBAR → PDF', title: 'Gambar ke PDF', description: 'Gabungkan satu atau beberapa gambar menjadi satu dokumen PDF.',
-      dropTitle: 'Tarik gambar ke sini', requirements: 'atau pilih dari perangkat · JPG, PNG, WebP · maksimal 15 file',
-      accept: 'image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp', extensions: ['jpg', 'jpeg', 'png', 'webp'], maxFiles: 15, runLabel: 'Buat PDF'
+      dropTitle: 'Tarik gambar ke sini', requirements: 'atau pilih dari perangkat · Semua format gambar · maksimal 15 file',
+      accept: ALL_IMAGE_ACCEPT, extensions: ALL_IMAGE_EXTENSIONS, acceptsAllImages: true, maxFiles: 15, runLabel: 'Buat PDF'
     },
     documents: {
       marker: 'DOKUMEN → PDF', title: 'Dokumen teks ke PDF', description: 'Ekspor isi TXT atau DOCX (Word) menjadi PDF.',
@@ -178,8 +192,8 @@
     },
     'image-to-text': {
       marker: 'SCAN TEKS', title: 'Scan Teks dari Gambar', description: 'Ambil dan ekstrak tulisan dari foto atau tangkapan layar secara lokal di perangkat.',
-      dropTitle: 'Tarik gambar teks ke sini', requirements: 'atau pilih dari perangkat · JPG, PNG, WebP · maksimal 5 file',
-      accept: 'image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp', extensions: ['jpg', 'jpeg', 'png', 'webp'], maxFiles: 5, runLabel: 'Scan & Ambil Teks'
+      dropTitle: 'Tarik gambar teks ke sini', requirements: 'atau pilih dari perangkat · Semua format gambar · maksimal 5 file',
+      accept: ALL_IMAGE_ACCEPT, extensions: ALL_IMAGE_EXTENSIONS, acceptsAllImages: true, maxFiles: 5, runLabel: 'Scan & Ambil Teks'
     },
     'create-zip': {
       marker: 'BUAT ZIP', title: 'Buat File ZIP (Semua Tipe File)', description: 'Satukan APK, foto kualitas tinggi, audio/musik, video, PDF, atau dokumen apa pun menjadi satu arsip ZIP.',
@@ -399,23 +413,16 @@
     initializeTurnstileIfConfigured();
     preloadGoogleDrivePicker();
     consumeOAuthRedirectErrorIfAny();
+    initCrossTabLogoutListeners();
     if (supabaseClient && supabaseClient.auth && typeof supabaseClient.auth.onAuthStateChange === 'function') {
       supabaseClient.auth.onAuthStateChange(function (eventName, session) {
         if (eventName === 'SIGNED_OUT') {
-          if (state.currentUser) {
-            state.currentUser = null;
-            state.sharedLinks = [];
-            state.pendingShareResult = null;
-            state.aiFiles = [];
-            shareDedupCache = Object.create(null);
-            shareTimestamps = [];
-            if (el['studio-shell']) el['studio-shell'].hidden = true;
-            if (el['auth-screen']) el['auth-screen'].hidden = false;
-            showToast('Sesi Anda telah keluar.', 'info');
+          if (state.currentUser && !isForcingLogout) {
+            performLocalForceLogout('Sesi Anda telah keluar.');
           }
           return;
         }
-        if ((eventName === 'SIGNED_IN' || eventName === 'TOKEN_REFRESHED') && session && session.user && !state.currentUser) {
+        if ((eventName === 'SIGNED_IN' || eventName === 'TOKEN_REFRESHED') && session && session.user && !state.currentUser && !isForcingLogout) {
           restoreSession().catch(function () {});
         }
       });
@@ -636,6 +643,14 @@
         if (!removeButton || state.processing) return;
         var removeIdx = Number(removeButton.dataset.removeFile);
         var removedFile = state.files[removeIdx];
+        if (removedFile) {
+          var remKey = getFilePreviewCacheKey(removedFile);
+          var remEntry = filePreviewCache[remKey];
+          if (remEntry && remEntry.url && remEntry.revoke) {
+            try { URL.revokeObjectURL(remEntry.url); } catch (e) {}
+          }
+          delete filePreviewCache[remKey];
+        }
         state.files.splice(removeIdx, 1);
         if (state.selectedTool === 'sign-pdf') clearSignPdfPreview();
         if (state.selectedTool === 'extract-zip') clearZipExtractState();
@@ -2456,17 +2471,22 @@
           if (loginUpsertResp.error) throw loginUpsertResp.error;
         }
 
+        var serverVerLogin = getServerSessionVersion(savedData);
+        var loginSecurity = Object.assign({}, (savedData && savedData.security) || {}, { sessionVersion: serverVerLogin });
         state.currentUser = {
           id: signInResp.data.user.id,
           username: email,
           displayName: displayName,
           avatarDataUrl: avatarUrl,
           history: savedData.history || [],
-          settings: savedData.settings || {}
+          settings: savedData.settings || {},
+          security: loginSecurity
         };
 
+        saveLocalSessionVersion(state.currentUser.id, serverVerLogin);
         clearPersistedAuthGuard();
         finishAuthSuccess(state.currentUser);
+        startSessionSync(state.currentUser.id, serverVerLogin);
       }
     } catch (err) {
       console.error(err);
@@ -2550,6 +2570,20 @@
       if (restoreUpsert.error) throw restoreUpsert.error;
     }
 
+    var serverVerRestore = getServerSessionVersion(savedData);
+    var localVerRestore = getLocalSessionVersion(user.id);
+    if (localVerRestore > 0 && localVerRestore !== serverVerRestore) {
+      clearLocalSessionVersion();
+      try { localStorage.removeItem(SESSION_ONLY_KEY); } catch (e) {}
+      try { sessionStorage.removeItem(SESSION_ALIVE_KEY); } catch (e) {}
+      await supabaseClient.auth.signOut({ scope: 'local' }).catch(function () {});
+      if (el['studio-shell']) el['studio-shell'].hidden = true;
+      if (el['auth-screen']) el['auth-screen'].hidden = false;
+      setAuthMessage('Sesi Anda telah keluar dari perangkat lain. Silakan masuk kembali.');
+      return;
+    }
+    saveLocalSessionVersion(user.id, serverVerRestore);
+
     var oauthAvatar = (user.user_metadata && (user.user_metadata.avatar_url || user.user_metadata.picture)) || '';
     var avatarUrl = /^https:\/\//i.test(String(oauthAvatar)) ? String(oauthAvatar) : await generateAvatarDataUrl(displayName);
 
@@ -2559,7 +2593,8 @@
       displayName: displayName,
       avatarDataUrl: avatarUrl,
       history: savedData.history || [],
-      settings: savedData.settings || {}
+      settings: savedData.settings || {},
+      security: Object.assign({}, (savedData && savedData.security) || {}, { sessionVersion: serverVerRestore })
     };
 
     applyUserToUi();
@@ -2569,6 +2604,7 @@
     selectTool(targetTool);
     focusRequestedToolIfAny(targetTool);
     consumePendingPwaShareIfLoggedIn();
+    startSessionSync(user.id, serverVerRestore);
   }
 
   function getUserAvatarInitial(displayName, email) {
@@ -2602,10 +2638,95 @@
     updateHistoryBadge();
   }
 
-  async function logout() {
+  function getServerSessionVersion(userData) {
+    var sec = userData && userData.security;
+    var v = sec && typeof sec.sessionVersion === 'number' && isFinite(sec.sessionVersion) ? Math.floor(sec.sessionVersion) : 0;
+    return v > 0 ? v : 1;
+  }
+
+  function getLocalSessionVersion(userId) {
+    try {
+      var raw = localStorage.getItem(DEVICE_SESSION_VER_KEY);
+      if (!raw) return 0;
+      var parsed = JSON.parse(raw);
+      if (!parsed || (userId && parsed.userId !== userId)) return 0;
+      var v = Number(parsed.version || 0);
+      return (isFinite(v) && v > 0) ? Math.floor(v) : 0;
+    } catch (e) {
+      return 0;
+    }
+  }
+
+  function saveLocalSessionVersion(userId, version) {
+    if (!userId) return;
+    try {
+      localStorage.setItem(DEVICE_SESSION_VER_KEY, JSON.stringify({
+        userId: userId,
+        version: Math.max(1, Math.floor(Number(version) || 1)),
+        at: Date.now()
+      }));
+    } catch (e) {}
+  }
+
+  function clearLocalSessionVersion() {
+    try { localStorage.removeItem(DEVICE_SESSION_VER_KEY); } catch (e) {}
+  }
+
+  function buildUserDataPayload(history, settings) {
+    var payload = {
+      history: Array.isArray(history) ? history : [],
+      settings: settings || {}
+    };
+    if (state.currentUser && state.currentUser.security && typeof state.currentUser.security === 'object') {
+      payload.security = Object.assign({}, state.currentUser.security);
+    }
+    return payload;
+  }
+
+  function closeAllOpenDialogs() {
+    var ids = ['settings-dialog', 'history-dialog', 'share-link-dialog', 'gdrive-dialog', 'pwa-ios-dialog', 'organize-pdf-zoom-dialog', 'rbg-editor-dialog'];
+    ids.forEach(function (id) {
+      var dlg = document.getElementById(id);
+      if (dlg && dlg.open && typeof dlg.close === 'function') {
+        try { dlg.close(); } catch (e) {}
+      }
+    });
+  }
+
+  function stopSessionSync() {
+    if (sessionCheckIntervalId) {
+      try { clearInterval(sessionCheckIntervalId); } catch (e) {}
+      sessionCheckIntervalId = null;
+    }
+    if (sessionSyncChannel && supabaseClient && typeof supabaseClient.removeChannel === 'function') {
+      try { supabaseClient.removeChannel(sessionSyncChannel); } catch (e) {}
+    }
+    sessionSyncChannel = null;
+    activeSessionUserId = '';
+    activeSessionVersion = 0;
+  }
+
+  function broadcastSameBrowserLogout(userId, sessionVersion) {
+    var payload = {
+      type: 'LOGOUT',
+      userId: userId || '',
+      sessionVersion: sessionVersion || 0,
+      at: Date.now(),
+      nonce: Math.random().toString(36).slice(2)
+    };
+    if (authBroadcastChannel) {
+      try { authBroadcastChannel.postMessage(payload); } catch (e) {}
+    }
+    try {
+      localStorage.setItem(FORCE_LOGOUT_SYNC_KEY, JSON.stringify(payload));
+    } catch (e) {}
+  }
+
+  function cleanupLocalAuthState(toastMessage) {
+    stopSessionSync();
+    clearLocalSessionVersion();
     try { localStorage.removeItem(SESSION_ONLY_KEY); } catch (e) {}
     try { sessionStorage.removeItem(SESSION_ALIVE_KEY); } catch (e) {}
-    await supabaseClient.auth.signOut();
     state.currentUser = null;
     state.sharedLinks = [];
     state.pendingShareResult = null;
@@ -2632,10 +2753,186 @@
     renderAiFiles();
     switchView('converter');
     clearFiles(); clearResults();
+    closeAllOpenDialogs();
     if (el['studio-shell']) el['studio-shell'].hidden = true;
     if (el['auth-screen']) el['auth-screen'].hidden = false;
-    if (el['settings-dialog']) el['settings-dialog'].close();
-    showToast('Berhasil keluar dari sesi.', 'info');
+    if (toastMessage) showToast(toastMessage, 'info');
+  }
+
+  async function performLocalForceLogout(reasonMessage) {
+    if (isForcingLogout) return;
+    isForcingLogout = true;
+    try {
+      stopSessionSync();
+      await supabaseClient.auth.signOut({ scope: 'local' }).catch(function () {});
+      cleanupLocalAuthState(reasonMessage || 'Sesi Anda telah keluar dari perangkat lain.');
+    } finally {
+      isForcingLogout = false;
+    }
+  }
+
+  async function checkRemoteSessionValidity() {
+    if (!state.currentUser || !state.currentUser.id || isForcingLogout || isCheckingRemoteSession) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    isCheckingRemoteSession = true;
+    var uid = state.currentUser.id;
+    var localVer = getLocalSessionVersion(uid) || activeSessionVersion;
+    try {
+      var userResp = await supabaseClient.auth.getUser();
+      if (userResp && userResp.error) {
+        var eMsg = String(userResp.error.message || '').toLowerCase();
+        var eStatus = Number(userResp.error.status || 0);
+        if (eStatus === 401 || eStatus === 403 || eMsg.indexOf('session') !== -1 || eMsg.indexOf('jwt') !== -1 || eMsg.indexOf('not found') !== -1 || eMsg.indexOf('invalid') !== -1) {
+          broadcastSameBrowserLogout(uid, localVer + 1);
+          isCheckingRemoteSession = false;
+          await performLocalForceLogout('Sesi Anda telah keluar dari perangkat lain.');
+          return;
+        }
+      }
+      var profResp = await supabaseClient
+        .from('user_profiles')
+        .select('user_data')
+        .eq('id', uid)
+        .maybeSingle();
+      if (!profResp.error && profResp.data && state.currentUser && state.currentUser.id === uid) {
+        var serverVer = getServerSessionVersion(profResp.data.user_data);
+        if (localVer > 0 && serverVer !== localVer) {
+          broadcastSameBrowserLogout(uid, serverVer);
+          isCheckingRemoteSession = false;
+          await performLocalForceLogout('Sesi Anda telah keluar dari perangkat lain.');
+          return;
+        }
+        if (profResp.data.user_data && profResp.data.user_data.security) {
+          state.currentUser.security = Object.assign({}, profResp.data.user_data.security);
+        }
+      }
+    } catch (e) {
+      // Abaikan gangguan jaringan sementara agar tidak salah keluar saat offline
+    } finally {
+      isCheckingRemoteSession = false;
+    }
+  }
+
+  var crossTabLogoutWired = false;
+  function initCrossTabLogoutListeners() {
+    if (crossTabLogoutWired) return;
+    crossTabLogoutWired = true;
+
+    var handleSignal = function (data) {
+      if (!data || data.type !== 'LOGOUT') return;
+      if (!state.currentUser || isForcingLogout) return;
+      if (data.userId && state.currentUser.id !== data.userId) return;
+      performLocalForceLogout('Sesi Anda telah keluar dari tab atau perangkat lain.');
+    };
+
+    if (typeof BroadcastChannel !== 'undefined') {
+      try {
+        authBroadcastChannel = new BroadcastChannel(AUTH_BROADCAST_CHANNEL);
+        authBroadcastChannel.onmessage = function (ev) {
+          handleSignal(ev && ev.data);
+        };
+      } catch (e) {}
+    }
+
+    window.addEventListener('storage', function (ev) {
+      if (!ev || ev.key !== FORCE_LOGOUT_SYNC_KEY || !ev.newValue) return;
+      try {
+        handleSignal(JSON.parse(ev.newValue));
+      } catch (e) {}
+    });
+
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden && state.currentUser) checkRemoteSessionValidity();
+    });
+    window.addEventListener('focus', function () {
+      if (state.currentUser) checkRemoteSessionValidity();
+    });
+    window.addEventListener('online', function () {
+      if (state.currentUser) checkRemoteSessionValidity();
+    });
+  }
+
+  function startSessionSync(userId, version) {
+    if (!userId) return;
+    stopSessionSync();
+    activeSessionUserId = userId;
+    activeSessionVersion = Math.max(1, Math.floor(Number(version) || 1));
+
+    if (supabaseClient && typeof supabaseClient.channel === 'function') {
+      try {
+        var ch = supabaseClient.channel('alidev-session-' + userId, {
+          config: { broadcast: { self: false } }
+        });
+        ch.on('broadcast', { event: 'force_logout' }, function (msg) {
+          if (!state.currentUser || state.currentUser.id !== userId || isForcingLogout) return;
+          var incomingVer = msg && msg.payload ? Number(msg.payload.sessionVersion || 0) : 0;
+          if (!incomingVer || incomingVer !== activeSessionVersion) {
+            broadcastSameBrowserLogout(userId, incomingVer || (activeSessionVersion + 1));
+            performLocalForceLogout('Sesi Anda telah keluar dari perangkat lain.');
+          }
+        }).subscribe();
+        sessionSyncChannel = ch;
+      } catch (e) {}
+    }
+
+    sessionCheckIntervalId = setInterval(function () {
+      if (!document.hidden && state.currentUser && state.currentUser.id === activeSessionUserId) {
+        checkRemoteSessionValidity();
+      }
+    }, SESSION_CHECK_INTERVAL_MS);
+  }
+
+  async function logout() {
+    if (isForcingLogout) return;
+    isForcingLogout = true;
+    var uid = state.currentUser && state.currentUser.id;
+    var nextVer = (activeSessionVersion || 1) + 1;
+    try {
+      if (uid) {
+        try {
+          var latestResp = await supabaseClient
+            .from('user_profiles')
+            .select('user_data')
+            .eq('id', uid)
+            .maybeSingle();
+          var baseData = (!latestResp.error && latestResp.data && latestResp.data.user_data)
+            ? latestResp.data.user_data
+            : buildUserDataPayload(state.currentUser.history, state.currentUser.settings);
+          nextVer = Math.max(getServerSessionVersion(baseData), activeSessionVersion || 1) + 1;
+          var nextUserData = Object.assign({}, baseData, {
+            security: Object.assign({}, (baseData && baseData.security) || {}, {
+              sessionVersion: nextVer,
+              lastLogoutAt: Date.now()
+            })
+          });
+          await supabaseClient
+            .from('user_profiles')
+            .update({ user_data: nextUserData })
+            .eq('id', uid);
+        } catch (e) {}
+
+        if (sessionSyncChannel && typeof sessionSyncChannel.send === 'function') {
+          try {
+            await sessionSyncChannel.send({
+              type: 'broadcast',
+              event: 'force_logout',
+              payload: { userId: uid, sessionVersion: nextVer, at: Date.now() }
+            });
+            await delayMs(140);
+          } catch (e) {}
+        }
+        broadcastSameBrowserLogout(uid, nextVer);
+      }
+
+      try {
+        await supabaseClient.auth.signOut({ scope: 'global' });
+      } catch (e) {
+        await supabaseClient.auth.signOut().catch(function () {});
+      }
+      cleanupLocalAuthState('Berhasil keluar dari semua perangkat & tab.');
+    } finally {
+      isForcingLogout = false;
+    }
   }
 
   async function deleteAllLocalData() {
@@ -2645,7 +2942,7 @@
     try {
       var delResp = await supabaseClient
         .from('user_profiles')
-        .update({ user_data: { history: [], settings: state.currentUser.settings } })
+        .update({ user_data: buildUserDataPayload([], state.currentUser.settings) })
         .eq('id', state.currentUser.id);
       if (delResp.error) throw delResp.error;
 
@@ -2680,10 +2977,7 @@
       var histResp = await supabaseClient
         .from('user_profiles')
         .update({
-          user_data: {
-            history: state.currentUser.history,
-            settings: state.currentUser.settings
-          }
+          user_data: buildUserDataPayload(state.currentUser.history, state.currentUser.settings)
         })
         .eq('id', state.currentUser.id);
       if (histResp.error) throw histResp.error;
@@ -3379,10 +3673,7 @@
       var clearResp = await supabaseClient
         .from('user_profiles')
         .update({
-          user_data: {
-            history: [],
-            settings: state.currentUser.settings
-          }
+          user_data: buildUserDataPayload([], state.currentUser.settings)
         })
         .eq('id', state.currentUser.id);
       if (clearResp.error) throw clearResp.error;
@@ -4673,28 +4964,82 @@
     catch (error) { return new Date().toLocaleDateString(); }
   }
 
+  function resolveFileExtWithMime(file) {
+    var name = String((file && file.name) || '');
+    var dotPos = name.lastIndexOf('.');
+    var ext = dotPos !== -1 ? name.slice(dotPos + 1).toLowerCase().trim() : '';
+    var mime = String((file && file.type) || '').toLowerCase().trim();
+    if (!ext && mime) {
+      var mimeExtMap = {
+        'image/jpeg': 'jpg', 'image/jpg': 'jpg', 'image/pjpeg': 'jpg',
+        'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif',
+        'image/bmp': 'bmp', 'image/avif': 'avif', 'image/heic': 'heic',
+        'image/heif': 'heif', 'image/svg+xml': 'svg', 'image/tiff': 'tiff',
+        'image/x-icon': 'ico', 'image/vnd.microsoft.icon': 'ico',
+        'application/pdf': 'pdf', 'text/plain': 'txt',
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+        'video/mp4': 'mp4', 'video/webm': 'webm', 'video/quicktime': 'mov',
+        'audio/mpeg': 'mp3', 'audio/mp3': 'mp3', 'audio/wav': 'wav', 'audio/x-wav': 'wav',
+        'application/zip': 'zip', 'application/x-zip-compressed': 'zip'
+      };
+      ext = mimeExtMap[mime] || '';
+    }
+    return { ext: ext, mime: mime };
+  }
+
+  function isFileAllowedForTool(file, tool) {
+    if (!tool || tool.extensions.indexOf('*') !== -1) return true;
+    var info = resolveFileExtWithMime(file);
+    if (tool.acceptsAllImages) {
+      if (info.mime.indexOf('image/') === 0) return true;
+      if (info.ext && ALL_IMAGE_EXTENSIONS.indexOf(info.ext) !== -1) return true;
+    }
+    if (info.ext && tool.extensions.indexOf(info.ext) !== -1) return true;
+    if (info.mime === 'application/pdf' && tool.extensions.indexOf('pdf') !== -1) return true;
+    if (info.mime === 'video/mp4' && tool.extensions.indexOf('mp4') !== -1) return true;
+    if (info.mime === 'video/webm' && tool.extensions.indexOf('webm') !== -1) return true;
+    if (info.mime === 'video/quicktime' && tool.extensions.indexOf('mov') !== -1) return true;
+    if ((info.mime === 'audio/mpeg' || info.mime === 'audio/mp3') && tool.extensions.indexOf('mp3') !== -1) return true;
+    if ((info.mime === 'audio/wav' || info.mime === 'audio/x-wav') && tool.extensions.indexOf('wav') !== -1) return true;
+    if ((info.mime === 'application/zip' || info.mime === 'application/x-zip-compressed') && tool.extensions.indexOf('zip') !== -1) return true;
+    return false;
+  }
+
   function addFiles(newFiles) {
     if (state.processing) return [];
     var tool = tools[state.selectedTool];
-    var allowAnyExtension = tool.extensions.indexOf('*') !== -1;
     var totalSize = state.files.reduce(function (sum, f) { return sum + f.size; }, 0);
     var addedCount = 0;
     var snapshotPromises = [];
 
     newFiles.forEach(function (file) {
       if (state.files.length >= tool.maxFiles) { setStatus('Maksimal ' + tool.maxFiles + ' file.', true); return; }
-      var dotPos = file.name.lastIndexOf('.');
-      var ext = dotPos !== -1 ? file.name.slice(dotPos + 1).toLowerCase() : '';
-      if (!allowAnyExtension && tool.extensions.indexOf(ext) === -1) {
-        setStatus('Format ' + (ext ? ext.toUpperCase() : 'file') + ' tidak didukung.', true);
+      var info = resolveFileExtWithMime(file);
+      if (!isFileAllowedForTool(file, tool)) {
+        setStatus('Format ' + (info.ext ? info.ext.toUpperCase() : (info.mime || 'file')) + ' tidak didukung.', true);
         return;
       }
       if (file.size > MAX_FILE_SIZE) { setStatus(file.name + ' melebihi batas 80MB.', true); return; }
       if (totalSize + file.size > MAX_TOTAL_SIZE) { setStatus('Total ukuran melampaui 200MB.', true); return; }
       if (state.files.some(function (f) { return f.name === file.name && f.size === file.size; })) return;
 
+      var previewKey = getFilePreviewCacheKey(file);
+      if (filePreviewCache[previewKey] && filePreviewCache[previewKey].broken) {
+        delete filePreviewCache[previewKey];
+      }
+
       state.files.push(file); totalSize += file.size; addedCount++;
-      snapshotPromises.push(snapshotFileToMemory(file));
+      var snapP = snapshotFileToMemory(file).then(function (memFile) {
+        if (memFile && memFile !== file) {
+          var existing = filePreviewCache[previewKey];
+          if (existing && existing.broken) {
+            delete filePreviewCache[previewKey];
+            if (state.files.indexOf(memFile) !== -1) renderFiles();
+          }
+        }
+        return memFile;
+      });
+      snapshotPromises.push(snapP);
     });
 
     if (addedCount > 0) {
@@ -4708,14 +5053,9 @@
 
   function validateFilesAgainstTool() {
     var tool = tools[state.selectedTool];
-    var allowAnyExtension = tool.extensions.indexOf('*') !== -1;
-    var validFiles = allowAnyExtension
-      ? state.files.slice()
-      : state.files.filter(function (file) {
-          var dotPos = file.name.lastIndexOf('.');
-          var ext = dotPos !== -1 ? file.name.slice(dotPos + 1).toLowerCase() : '';
-          return tool.extensions.indexOf(ext) !== -1;
-        });
+    var validFiles = state.files.filter(function (file) {
+      return isFileAllowedForTool(file, tool);
+    });
     if (validFiles.length !== state.files.length) { state.files = validFiles; setStatus('Beberapa file dihapus.', true); }
     if (state.files.length > tool.maxFiles) { state.files = state.files.slice(0, tool.maxFiles); setStatus('Jumlah file dipangkas.', true); }
     renderFiles();
@@ -4818,7 +5158,7 @@
     if (!window.pdfjsLib || typeof window.pdfjsLib.getDocument !== 'function') {
       return Promise.resolve('');
     }
-    return file.arrayBuffer().then(function (buf) {
+    return readFileAsArrayBuffer(file).then(function (buf) {
       var loadingTask = window.pdfjsLib.getDocument({ data: buf });
       return loadingTask.promise.then(function (pdf) {
         return pdf.getPage(1).then(function (page) {
@@ -4921,11 +5261,18 @@
     }
 
     if (kind === 'image') {
-      try {
-        var objUrl = URL.createObjectURL(file);
-        filePreviewCache[key] = { url: objUrl, revoke: true };
-        applyImage(objUrl);
-      } catch (e) {}
+      resolveSnapshotFile(file).then(function (target) {
+        if (!box.isConnected) return;
+        if (filePreviewCache[key] && filePreviewCache[key].url && !filePreviewCache[key].broken) {
+          applyImage(filePreviewCache[key].url);
+          return;
+        }
+        try {
+          var objUrl = URL.createObjectURL(target || file);
+          filePreviewCache[key] = { url: objUrl, revoke: true };
+          applyImage(objUrl);
+        } catch (e) {}
+      });
       return;
     }
 
@@ -11465,7 +11812,6 @@
       rbgEd.compImageData = compCtx.createImageData(w, h);
       rbgEdUpdateCompRegion(0, 0, w - 1, h - 1);
 
-      // Default brush size proportional to photo dimension
       rbgEd.brushSize = Math.round(mathMod.clamp(Math.min(w, h) * 0.045, 16, 84));
       rbgEdSyncControls();
       rbgEdFitView();
