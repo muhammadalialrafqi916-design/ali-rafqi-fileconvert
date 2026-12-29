@@ -591,8 +591,27 @@
     }
     if (el['file-picker']) {
       el['file-picker'].addEventListener('change', function () {
-        addFiles(Array.prototype.slice.call(this.files));
-        this.value = '';
+        var inputEl = this;
+        var picked = Array.prototype.slice.call(inputEl.files || []);
+        var snapshotPromises = addFiles(picked);
+        var cleared = false;
+        var clearInput = function () {
+          if (cleared) return;
+          cleared = true;
+          try { inputEl.value = ''; } catch (e) {}
+        };
+        if (snapshotPromises && snapshotPromises.length) {
+          var timer = setTimeout(clearInput, 4000);
+          Promise.all(snapshotPromises).then(function () {
+            clearTimeout(timer);
+            clearInput();
+          }, function () {
+            clearTimeout(timer);
+            clearInput();
+          });
+        } else {
+          clearInput();
+        }
       });
     }
 
@@ -4655,11 +4674,12 @@
   }
 
   function addFiles(newFiles) {
-    if (state.processing) return;
+    if (state.processing) return [];
     var tool = tools[state.selectedTool];
     var allowAnyExtension = tool.extensions.indexOf('*') !== -1;
     var totalSize = state.files.reduce(function (sum, f) { return sum + f.size; }, 0);
     var addedCount = 0;
+    var snapshotPromises = [];
 
     newFiles.forEach(function (file) {
       if (state.files.length >= tool.maxFiles) { setStatus('Maksimal ' + tool.maxFiles + ' file.', true); return; }
@@ -4674,6 +4694,7 @@
       if (state.files.some(function (f) { return f.name === file.name && f.size === file.size; })) return;
 
       state.files.push(file); totalSize += file.size; addedCount++;
+      snapshotPromises.push(snapshotFileToMemory(file));
     });
 
     if (addedCount > 0) {
@@ -4682,6 +4703,7 @@
       if (state.selectedTool === 'extract-zip') loadZipArchivePreview();
       if (state.selectedTool === 'organize-pdf') syncOrganizePdfFiles();
     }
+    return snapshotPromises;
   }
 
   function validateFilesAgainstTool() {
@@ -5946,15 +5968,26 @@
     });
   }
 
-  function normalizeImageFileForLocalAi(file, maxDim) {
+  async function normalizeImageFileForLocalAi(file, maxDim) {
+    var workingFile = await resolveSnapshotFile(file);
+    var fallbackUrl = '';
+    try {
+      var pKey = getFilePreviewCacheKey(workingFile);
+      var pEntry = filePreviewCache && filePreviewCache[pKey];
+      if (pEntry && pEntry.url && !pEntry.broken) fallbackUrl = pEntry.url;
+    } catch (e) {}
+
     return new Promise(function (resolve, reject) {
       var url = '';
+      var shouldRevoke = false;
       var img = new Image();
+      var triedFallback = false;
       var cleanup = function () {
-        if (url) {
+        if (url && shouldRevoke) {
           try { URL.revokeObjectURL(url); } catch (e) {}
-          url = '';
         }
+        url = '';
+        shouldRevoke = false;
       };
       var timer = setTimeout(function () {
         cleanup();
@@ -5992,14 +6025,30 @@
         }
       };
       img.onerror = function () {
+        if (!triedFallback && fallbackUrl && url !== fallbackUrl) {
+          triedFallback = true;
+          cleanup();
+          url = fallbackUrl;
+          shouldRevoke = false;
+          img.src = fallbackUrl;
+          return;
+        }
         clearTimeout(timer);
         cleanup();
         reject(new Error('Format gambar tidak dapat dibuka di browser ini (mungkin HEIC/Live Photo atau file rusak).'));
       };
       try {
-        url = URL.createObjectURL(file);
+        url = URL.createObjectURL(workingFile);
+        shouldRevoke = true;
         img.src = url;
       } catch (e) {
+        if (fallbackUrl) {
+          triedFallback = true;
+          url = fallbackUrl;
+          shouldRevoke = false;
+          img.src = fallbackUrl;
+          return;
+        }
         clearTimeout(timer);
         cleanup();
         reject(e);
@@ -6009,9 +6058,10 @@
 
   async function removeBackgroundWithLocalAi(file, opts, onProgress) {
     opts = opts || {};
-    var baseMimeType = (file.type && /^image\/(jpeg|jpg|png|webp|gif|bmp|avif|heic|heif)$/i.test(file.type))
-      ? (file.type.toLowerCase() === 'image/jpg' ? 'image/jpeg' : file.type.toLowerCase())
-      : inferMimeTypeFromFilenameEs5(file.name, 'image/jpeg');
+    var workingFile = await resolveSnapshotFile(file);
+    var baseMimeType = (workingFile.type && /^image\/(jpeg|jpg|png|webp|gif|bmp|avif|heic|heif)$/i.test(workingFile.type))
+      ? (workingFile.type.toLowerCase() === 'image/jpg' ? 'image/jpeg' : workingFile.type.toLowerCase())
+      : inferMimeTypeFromFilenameEs5(workingFile.name, 'image/jpeg');
     var baseMaxDim = Number(opts.maxOutputDim) || getSafeRemoveBgMaxDim(false);
     var lastErr = null;
     var res = null;
@@ -6025,12 +6075,12 @@
 
       try {
         if (usedFallbackDecode) {
-          var normalized = await normalizeImageFileForLocalAi(file, attemptMaxDim);
+          var normalized = await normalizeImageFileForLocalAi(workingFile, attemptMaxDim);
           buffer = normalized.buffer;
           mimeType = normalized.mimeType;
         } else {
           // Always read a fresh ArrayBuffer per attempt because postMessage transfer detaches it
-          buffer = await readFileAsArrayBuffer(file);
+          buffer = await readFileAsArrayBuffer(workingFile);
         }
 
         res = await callRemoveBgWorker(
@@ -6057,7 +6107,7 @@
         break;
       } catch (err) {
         lastErr = err;
-        var canDecodeRetry = !isRetry && err && err.code === 'decode-failed';
+        var canDecodeRetry = !isRetry && err && (err.code === 'decode-failed' || (!usedFallbackDecode && isFileReadPermissionError(err)));
         var canFatalRetry = !isRetry && isFatalRemoveBgError(err);
 
         if (canDecodeRetry) {
@@ -6071,6 +6121,9 @@
           await delayMs(350);
           continue;
         }
+        if (isFileReadPermissionError(err)) {
+          throw new Error(toFriendlyFileReadError(workingFile && workingFile.name));
+        }
         throw err;
       }
     }
@@ -6082,7 +6135,7 @@
     var outMime = res.mimeType || 'image/png';
     var outExt = outMime === 'image/webp' ? 'webp' : 'png';
     var outBlob = new Blob([res.buffer], { type: outMime });
-    var baseName = String(file.name || 'gambar').replace(/\.[^.]+$/, '');
+    var baseName = String(workingFile.name || 'gambar').replace(/\.[^.]+$/, '');
     var useSolidBg = Boolean(opts.bgColor && opts.bgColor !== 'transparent');
     var engineTag = (res.device ? String(res.device).toUpperCase() : 'LOKAL') +
       (res.dtype ? (' ' + String(res.dtype).toUpperCase()) : '');
@@ -6092,10 +6145,10 @@
     return {
       blob: outBlob,
       filename: baseName + '_nobg.' + outExt,
-      sourceName: file.name,
+      sourceName: workingFile.name,
       isTransparentCutout: !useSolidBg,
       isCutoutEditable: true,
-      originalFile: file,
+      originalFile: workingFile,
       bgColor: opts.bgColor || 'transparent',
       outputFormat: opts.outputFormat || 'png',
       alphaBytes: alphaMaskBytes,
@@ -6177,20 +6230,149 @@
     });
   }
 
-  function readFileAsDataUrl(file) {
+  var MAX_EAGER_SNAPSHOT_BYTES = 25 * 1024 * 1024;
+
+  function isFileReadPermissionError(err) {
+    if (!err) return false;
+    var name = String(err.name || '');
+    var msg = String(err.message || err || '').toLowerCase();
+    return (
+      name === 'NotReadableError' ||
+      name === 'SecurityError' ||
+      msg.indexOf('notreadableerror') !== -1 ||
+      msg.indexOf('permission problems') !== -1 ||
+      msg.indexOf('could not be read') !== -1 ||
+      msg.indexOf('tidak bisa dibaca lagi oleh browser') !== -1
+    );
+  }
+
+  function toFriendlyFileReadError(fileName) {
+    var safeName = fileName ? ('"' + fileName + '" ') : '';
+    return 'File ' + safeName + 'tidak bisa dibaca lagi oleh browser HP karena akses sementara dari galeri sudah ditutup. Silakan hapus lalu pilih ulang foto tersebut (atau pilih langsung dari folder Penyimpanan/File).';
+  }
+
+  function readBufferViaFileReader(file) {
     return new Promise(function (resolve, reject) {
-      var reader = new FileReader(); reader.onload = function () { resolve(reader.result); };
-      reader.onerror = reject; reader.readAsDataURL(file);
+      try {
+        var reader = new FileReader();
+        reader.onload = function () { resolve(reader.result); };
+        reader.onerror = function () { reject(reader.error || new Error('Gagal membaca file.')); };
+        reader.onabort = function () { reject(new Error('Pembacaan file dibatalkan.')); };
+        reader.readAsArrayBuffer(file);
+      } catch (e) {
+        reject(e);
+      }
+    });
+  }
+
+  function readBufferViaPreviewCache(file) {
+    try {
+      var key = getFilePreviewCacheKey(file);
+      var entry = filePreviewCache && filePreviewCache[key];
+      if (!entry || !entry.url || entry.broken || typeof fetch !== 'function') {
+        return Promise.reject(new Error('Cache pratinjau tidak tersedia.'));
+      }
+      return fetch(entry.url).then(function (res) {
+        if (!res.ok) throw new Error('Pratinjau tidak terbaca.');
+        return res.arrayBuffer();
+      });
+    } catch (e) {
+      return Promise.reject(e);
+    }
+  }
+
+  function cloneArrayBufferSafe(buf) {
+    if (!buf) return new ArrayBuffer(0);
+    if (buf instanceof ArrayBuffer) return buf.slice(0);
+    if (ArrayBuffer.isView(buf)) {
+      return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
+    }
+    return buf;
+  }
+
+  function resolveSnapshotFile(file) {
+    if (!file) return Promise.resolve(file);
+    if (file._memoryFile) return Promise.resolve(file._memoryFile);
+    if (file._snapshotPromise && typeof file._snapshotPromise.then === 'function') {
+      return file._snapshotPromise.then(function (snap) {
+        return snap || file._memoryFile || file;
+      }, function () {
+        return file._memoryFile || file;
+      });
+    }
+    return Promise.resolve(file);
+  }
+
+  function snapshotFileToMemory(file) {
+    if (!file || file._isMemorySnapshot) return Promise.resolve(file);
+    if (file._memoryFile) return Promise.resolve(file._memoryFile);
+    if (file._snapshotPromise) return resolveSnapshotFile(file);
+    if (typeof file.size === 'number' && file.size > MAX_EAGER_SNAPSHOT_BYTES) {
+      return Promise.resolve(file);
+    }
+    var readPromise = (typeof file.arrayBuffer === 'function')
+      ? file.arrayBuffer().catch(function () { return readBufferViaFileReader(file); })
+      : readBufferViaFileReader(file);
+
+    var snapPromise = readPromise.then(function (buf) {
+      if (!buf || !buf.byteLength) return file;
+      var memFile = new File([cloneArrayBufferSafe(buf)], file.name || 'file', {
+        type: file.type || '',
+        lastModified: file.lastModified || Date.now()
+      });
+      try { memFile._isMemorySnapshot = true; } catch (e) {}
+      try { file._memoryFile = memFile; } catch (e) {}
+      var idx = state.files.indexOf(file);
+      if (idx !== -1) state.files[idx] = memFile;
+      return memFile;
+    }).catch(function () {
+      return file;
+    });
+
+    try { file._snapshotPromise = snapPromise; } catch (e) {}
+    return snapPromise;
+  }
+
+  function readFileAsDataUrl(file) {
+    return resolveSnapshotFile(file).then(function (target) {
+      return new Promise(function (resolve, reject) {
+        var reader = new FileReader();
+        reader.onload = function () { resolve(reader.result); };
+        reader.onerror = function () {
+          var readErr = reader.error || new Error('Gagal membaca file.');
+          readBufferViaPreviewCache(target).then(function (buf) {
+            var mime = target.type || inferMimeTypeFromFilenameEs5(target.name, 'application/octet-stream');
+            var fallbackBlob = new Blob([cloneArrayBufferSafe(buf)], { type: mime });
+            var r2 = new FileReader();
+            r2.onload = function () { resolve(r2.result); };
+            r2.onerror = function () {
+              reject(isFileReadPermissionError(readErr) ? new Error(toFriendlyFileReadError(target && target.name)) : readErr);
+            };
+            r2.readAsDataURL(fallbackBlob);
+          }, function () {
+            reject(isFileReadPermissionError(readErr) ? new Error(toFriendlyFileReadError(target && target.name)) : readErr);
+          });
+        };
+        reader.readAsDataURL(target);
+      });
     });
   }
 
   function readFileAsArrayBuffer(file) {
-    if (file && typeof file.arrayBuffer === 'function') {
-      return file.arrayBuffer();
-    }
-    return new Promise(function (resolve, reject) {
-      var reader = new FileReader(); reader.onload = function () { resolve(reader.result); };
-      reader.onerror = reject; reader.readAsArrayBuffer(file);
+    return resolveSnapshotFile(file).then(function (target) {
+      var primary = (target && typeof target.arrayBuffer === 'function')
+        ? target.arrayBuffer().catch(function () { return readBufferViaFileReader(target); })
+        : readBufferViaFileReader(target);
+      return primary.catch(function (firstErr) {
+        return readBufferViaPreviewCache(target).catch(function () {
+          if (isFileReadPermissionError(firstErr)) {
+            throw new Error(toFriendlyFileReadError(target && target.name));
+          }
+          throw firstErr;
+        });
+      }).then(function (buf) {
+        return cloneArrayBufferSafe(buf);
+      });
     });
   }
 
@@ -10742,7 +10924,7 @@
       if (rbgEd.mask[i] !== rbgEd.initialMask[i]) { changed = true; break; }
     }
     if (!changed) {
-      showToast('Masker sudah sama dengan potongan AI awal.', 'info');
+      showToast('Masker sudah sama dengan hasil awal.', 'info');
       return;
     }
     var fullBounds = { x0: 0, y0: 0, x1: rbgEd.width - 1, y1: rbgEd.height - 1 };
@@ -10752,7 +10934,7 @@
     rbgEdUpdateCompRegion(0, 0, rbgEd.width - 1, rbgEd.height - 1);
     rbgEdPushHistory(beforePatch, afterPatch);
     rbgEdScheduleDraw();
-    showToast('Dikembalikan ke potongan AI awal (bisa Undo).', 'success');
+    showToast('Dikembalikan ke hasil awal (bisa Undo).', 'success');
   }
 
   function rbgEdFinishStroke() {
@@ -10964,7 +11146,6 @@
     if (!dlg || !stage) return;
 
     rbgEdEl('rbg-ed-close').addEventListener('click', rbgEdCloseDialog);
-    rbgEdEl('rbg-ed-cancel').addEventListener('click', rbgEdCloseDialog);
     rbgEdEl('rbg-ed-save').addEventListener('click', rbgEdSaveAndClose);
     rbgEdEl('rbg-ed-undo').addEventListener('click', rbgEdUndo);
     rbgEdEl('rbg-ed-redo').addEventListener('click', rbgEdRedo);
@@ -11216,11 +11397,34 @@
       origCanvas.height = h;
       var origCtx = origCanvas.getContext('2d', { willReadFrequently: true });
       if (result.originalFile) {
-        var origBitmap = await createImageBitmap(result.originalFile, { imageOrientation: 'from-image' });
-        origCtx.imageSmoothingEnabled = true;
-        origCtx.imageSmoothingQuality = 'high';
-        origCtx.drawImage(origBitmap, 0, 0, w, h);
-        origBitmap.close();
+        var origFile = await resolveSnapshotFile(result.originalFile);
+        var origDrawn = false;
+        try {
+          var origBitmap;
+          try {
+            origBitmap = await createImageBitmap(origFile, { imageOrientation: 'from-image' });
+          } catch (optErr) {
+            origBitmap = await createImageBitmap(origFile);
+          }
+          origCtx.imageSmoothingEnabled = true;
+          origCtx.imageSmoothingQuality = 'high';
+          origCtx.drawImage(origBitmap, 0, 0, w, h);
+          origBitmap.close();
+          origDrawn = true;
+        } catch (bmpErr) {
+          var tmpObjUrl = '';
+          try {
+            tmpObjUrl = URL.createObjectURL(origFile);
+            var fallbackImg = await loadImageFromUrl(tmpObjUrl);
+            origCtx.imageSmoothingEnabled = true;
+            origCtx.imageSmoothingQuality = 'high';
+            origCtx.drawImage(fallbackImg, 0, 0, w, h);
+            origDrawn = true;
+          } finally {
+            if (tmpObjUrl) { try { URL.revokeObjectURL(tmpObjUrl); } catch (e) {} }
+          }
+        }
+        if (!origDrawn) origCtx.drawImage(cutBitmap, 0, 0, w, h);
       } else {
         origCtx.drawImage(cutBitmap, 0, 0, w, h);
       }
