@@ -3018,9 +3018,8 @@ body.dark-theme { --ink: #f1eff8; --ink-soft: #d3cedf; --muted: #aaa5bb; --paper
   .rbg-editor-footer-actions {
     width: 100%;
     display: grid;
-    grid-template-columns: 1fr 1.4fr;
+    grid-template-columns: 1fr;
   }
-  .rbg-editor-footer-actions .outline-button,
   .rbg-editor-footer-actions .primary-button {
     width: 100%;
     min-height: 40px;
