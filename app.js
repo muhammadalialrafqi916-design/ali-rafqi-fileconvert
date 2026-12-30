@@ -217,7 +217,7 @@
     initializeTheme();
     bindAuthEvents();
     bindStudioEvents();
-    bindAiSummarizeEvents(); // Binding fitur khusus AI Sumarice
+    bindAiSummarizeEvents();
     configurePdfWorker();
     initializePwa();
     captureRequestedToolOnBoot();
@@ -531,7 +531,6 @@
       button.addEventListener('click', function () { selectTool(this.dataset.tool); });
     });
 
-    // Navigasi Sidebar Utama (Konversi & Hasil Terbaru) & Beralih ke Halaman AI Sumarice
     if (el['nav-converter-btn']) {
       el['nav-converter-btn'].addEventListener('click', function () {
         switchView('converter');
@@ -784,7 +783,6 @@
     }
   }
 
-  // Fungsi Pengendali Perpindahan Halaman Utama vs Halaman Khusus AI
   function switchView(viewName) {
     var isAi = viewName === 'ai';
     if (el['converter-workspace-view']) el['converter-workspace-view'].hidden = isAi;
@@ -795,7 +793,6 @@
     if (el['nav-ai-summarize-btn']) el['nav-ai-summarize-btn'].classList.toggle('is-active', isAi);
   }
 
-  // Binding Event Khusus untuk Halaman AI Sumarice
   function bindAiSummarizeEvents() {
     if (el['ai-choose-files'] && el['ai-file-picker']) {
       el['ai-choose-files'].addEventListener('click', function (e) {
@@ -952,7 +949,6 @@
     if (label && el['ai-progress-label']) el['ai-progress-label'].textContent = label;
   }
 
-  // Endpoint backend proxy untuk Gemini AI (API key disimpan di server/Apps Script, bukan di app.js / GitHub)
   var AI_SUMMARIZE_ENDPOINT = (typeof window !== 'undefined' && window.ALIDEV_AI_ENDPOINT)
     ? window.ALIDEV_AI_ENDPOINT
     : 'https://script.google.com/macros/s/AKfycbzCfdgmWPEQw4mcA00bvdASZgs8K_wiYXud1BGBfJ_tigZYLMVFkcCNwmWbtMn1IWkM/exec';
@@ -4419,7 +4415,7 @@
         var lblNoteOcr = document.createElement('div');
         lblNoteOcr.className = 'option-group note-options';
         lblNoteOcr.style.gridColumn = '1 / -1';
-        lblNoteOcr.innerHTML = '<span>ℹ</span><p>Gambar otomatis diperbesar, dibersihkan dari latar berpola/mode gelap, dipisahkan kolomnya, lalu hasilnya bisa langsung Anda edit sebelum diunduh.</p>';
+        lblNoteOcr.innerHTML = '<span>ℹ</span><p>Menggunakan mesin lokal presisi tinggi (Tesseract 5 LSTM) dengan pemindaian adaptif otomatis agar huruf, angka, kutip, dan tanda baca terbaca lebih akurat. Hasil bisa langsung Anda edit sebelum diunduh.</p>';
 
         ocrGroup.append(lblLang, lblLayout, lblMerge, lblNoteOcr);
         el['conversion-options'].appendChild(ocrGroup);
@@ -5573,7 +5569,7 @@
         });
 
         tidyBtn.addEventListener('click', function () {
-          var cleaned = cleanOcrTextFromLinesOrString(textarea.value, { mergeParagraphs: true });
+          var cleaned = scanOcrCleanText(textarea.value, { mergeParagraphs: true });
           textarea.value = cleaned;
           syncTextResult(cleaned);
           showToast('Spasi dan tanda baca dirapikan.', 'success');
@@ -6064,13 +6060,23 @@
         var ocrLayout = layoutEl ? layoutEl.value : 'auto';
         var ocrMerge = mergeEl ? Boolean(mergeEl.checked) : true;
 
-        updateProgress(5, 'Menyiapkan mesin Scan Teks lokal (Tesseract)...');
-        await loadLibrary('https://cdnjs.cloudflare.com/ajax/libs/tesseract.js/4.1.1/tesseract.min.js', 'Tesseract');
+        updateProgress(5, 'Menyiapkan mesin Scan Teks presisi tinggi (Tesseract 5)...');
+        await loadTesseractV5();
 
         for (var o = 0; o < state.files.length; o++) {
-          updateProgress(10 + (o / state.files.length) * 80, 'Memproses & memindai teks gambar ' + (o + 1) + '/' + state.files.length);
+          var ocrFileIdx = o;
+          var ocrBase = 10 + (ocrFileIdx / state.files.length) * 82;
+          var ocrSpan = 82 / Math.max(1, state.files.length);
+          updateProgress(ocrBase, 'Memproses & memindai teks gambar ' + (ocrFileIdx + 1) + '/' + state.files.length);
           try {
-            outputs.push(await scanImageToText(state.files[o], ocrLang, { layoutMode: ocrLayout, mergeParagraphs: ocrMerge }));
+            outputs.push(await scanImageToText(state.files[ocrFileIdx], ocrLang, {
+              layoutMode: ocrLayout,
+              mergeParagraphs: ocrMerge,
+              onProgress: function (frac, label) {
+                var pct = ocrBase + Math.max(0, Math.min(1, Number(frac) || 0)) * ocrSpan;
+                updateProgress(pct, label + ' (' + (ocrFileIdx + 1) + '/' + state.files.length + ')');
+              }
+            }));
           } catch (e) {
             state.lastFailures.push({ file: state.files[o].name, error: e.message });
           }
@@ -7666,74 +7672,739 @@
     return out;
   }
 
+  var ocrV5State = {
+    lib: null,
+    isLegacyV4: false,
+    promise: null
+  };
+
+  function loadTesseractV5() {
+    if (ocrV5State.lib) return Promise.resolve(ocrV5State);
+    if (ocrV5State.promise) return ocrV5State.promise;
+
+    ocrV5State.promise = new Promise(function (resolve, reject) {
+      var prevGlobal = window.Tesseract;
+      var script = document.createElement('script');
+      script.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
+      script.crossOrigin = 'anonymous';
+      script.async = true;
+
+      var settled = false;
+      var finishOk = function (lib, isLegacyV4) {
+        if (settled) return;
+        settled = true;
+        ocrV5State.lib = lib;
+        ocrV5State.isLegacyV4 = Boolean(isLegacyV4);
+        resolve(ocrV5State);
+      };
+      var finishErr = function (err) {
+        if (settled) return;
+        settled = true;
+        ocrV5State.promise = null;
+        reject(err);
+      };
+
+      script.onload = function () {
+        var loaded = window.Tesseract;
+        // Pulihkan window.Tesseract agar fitur lain (seperti PDF ke Word) tetap memakai versi bawaannya.
+        if (prevGlobal && prevGlobal !== loaded) {
+          window.Tesseract = prevGlobal;
+        }
+        if (loaded && typeof loaded.createWorker === 'function') {
+          finishOk(loaded, false);
+        } else if (prevGlobal && typeof prevGlobal.createWorker === 'function') {
+          finishOk(prevGlobal, true);
+        } else {
+          finishErr(new Error('Library Tesseract OCR tidak valid setelah dimuat.'));
+        }
+      };
+
+      script.onerror = function () {
+        if (prevGlobal) window.Tesseract = prevGlobal;
+        if (prevGlobal && typeof prevGlobal.createWorker === 'function') {
+          finishOk(prevGlobal, true);
+        } else {
+          finishErr(new Error('Gagal memuat mesin OCR Tesseract 5. Pastikan koneksi internet aktif lalu coba lagi.'));
+        }
+      };
+
+      document.head.appendChild(script);
+    });
+
+    return ocrV5State.promise;
+  }
+
+  var SCAN_OCR_UNICODE_ALNUM_RE = null;
+  var SCAN_OCR_UNICODE_LETTER_RE = null;
+  var SCAN_OCR_UNICODE_LOWER_RE = null;
+  try {
+    SCAN_OCR_UNICODE_ALNUM_RE = new RegExp('[\\p{L}\\p{N}]', 'u');
+    SCAN_OCR_UNICODE_LETTER_RE = new RegExp('\\p{L}', 'u');
+    SCAN_OCR_UNICODE_LOWER_RE = new RegExp('^\\p{Ll}', 'u');
+  } catch (e) {
+    SCAN_OCR_UNICODE_ALNUM_RE = /[A-Za-z0-9\u00C0-\u024F\u3040-\u30FF\u4E00-\u9FFF]/;
+    SCAN_OCR_UNICODE_LETTER_RE = /[A-Za-z\u00C0-\u024F\u3040-\u30FF\u4E00-\u9FFF]/;
+    SCAN_OCR_UNICODE_LOWER_RE = /^[a-z\u00DF-\u00F6\u00F8-\u00FF]/;
+  }
+
+  function scanOcrHasLetterOrDigit(text) {
+    return SCAN_OCR_UNICODE_ALNUM_RE.test(String(text || ''));
+  }
+
+  function scanOcrNormalizeLigatures(text) {
+    return String(text || '')
+      .replace(/\u00A0/g, ' ')
+      .replace(/\uFB00/g, 'ff')
+      .replace(/\uFB01/g, 'fi')
+      .replace(/\uFB02/g, 'fl')
+      .replace(/\uFB03/g, 'ffi')
+      .replace(/\uFB04/g, 'ffl')
+      .replace(/\u200B|\u200C|\u200D|\uFEFF/g, '')
+      .replace(/[“”]/g, '"')
+      .replace(/[‘’]/g, "'");
+  }
+
+  function scanOcrIsPureJunkArtifact(token) {
+    var t = String(token || '').trim();
+    if (!t) return true;
+    return /^[\uFFFD¦│┃■□▪▫▬]+$/.test(t);
+  }
+
+  function scanOcrNormalizePunctuation(text) {
+    var out = scanOcrNormalizeLigatures(text)
+      .replace(/[ \t]+/g, ' ')
+      .trim();
+    if (!out) return '';
+
+    // Rapikan spasi sebelum tanda baca umum tanpa menghapus karakter asli
+    out = out.replace(/[ \t]+([,.;:!?])/g, '$1');
+
+    // Rapikan spasi sesudah koma hanya bila diikuti huruf (aman untuk angka 1,000 atau 3,14)
+    out = out.replace(/,([A-Za-z\u00C0-\u024F])/g, ', $1');
+    // Titik koma diikuti huruf atau angka
+    out = out.replace(/;([A-Za-z0-9\u00C0-\u024F])/g, '; $1');
+    // Titik dua diikuti huruf (aman untuk jam 09:30 dan URL https://)
+    out = out.replace(/:(?!\/\/)([A-Za-z\u00C0-\u024F])/g, ': $1');
+    // Tanda tanya / seru diikuti huruf atau angka (tetap menjaga ?!, !!, ...)
+    out = out.replace(/([?!])([A-Za-z0-9\u00C0-\u024F"'])/g, function (m, p1, p2) {
+      if (p2 === '"' || p2 === "'") return p1 + p2;
+      return p1 + ' ' + p2;
+    });
+    // Titik di antara akhir kalimat huruf kecil & awal kalimat baru huruf kapital (aman untuk v2.5, example.com, e.g.)
+    out = out.replace(/([a-z\u00DF-\u00FF])\.([A-Z\u00C0-\u00DE][a-z\u00DF-\u00FF])/g, '$1. $2');
+    // Rapikan spasi berlebih di dalam tanda kurung
+    out = out.replace(/\(\s+/g, '(').replace(/\s+\)/g, ')');
+    out = out.replace(/\[\s+/g, '[').replace(/\s+\]/g, ']');
+
+    return out.replace(/[ \t]{2,}/g, ' ').trim();
+  }
+
+  function scanOcrCleanLine(line, options) {
+    var tidyPunctuation = !options || options.mergeParagraphs !== false;
+    var rawText = scanOcrNormalizeLigatures((line && line.text) || '').replace(/\r/g, '');
+    if (!rawText.trim()) return '';
+
+    var resultText = rawText;
+
+    if (line && Array.isArray(line.words) && line.words.length > 0) {
+      var kept = [];
+      for (var wi = 0; wi < line.words.length; wi++) {
+        var wordObj = line.words[wi];
+        var token = scanOcrNormalizeLigatures((wordObj && wordObj.text) || '').trim();
+        var conf = (wordObj && typeof wordObj.confidence === 'number') ? wordObj.confidence : 75;
+        if (!token) continue;
+
+        // Buang hanya noise kotak/simbol rusak murni atau halusinasi berkepercayaan sangat rendah
+        if (scanOcrIsPureJunkArtifact(token)) continue;
+        if (/^[|]+$/.test(token) && (wi === 0 || wi === line.words.length - 1) && conf < 45) continue;
+        if (conf < 12 && !scanOcrHasLetterOrDigit(token)) continue;
+
+        // Bersihkan simbol rusak \uFFFD di dalam kata tanpa menyentuh tanda baca valid
+        token = token.replace(/\uFFFD+/g, '').trim();
+        if (!token) continue;
+
+        kept.push(token);
+      }
+      if (kept.length > 0) {
+        resultText = kept.join(' ');
+      } else {
+        return '';
+      }
+    }
+
+    if (!tidyPunctuation) {
+      return resultText.replace(/[ \t]+$/g, '').replace(/^[ \t]+/g, '');
+    }
+    return scanOcrNormalizePunctuation(resultText);
+  }
+
+  function scanOcrCleanText(linesOrText, options) {
+    var mergeParagraphs = !options || options.mergeParagraphs !== false;
+    var lines = [];
+
+    if (Array.isArray(linesOrText)) {
+      for (var i = 0; i < linesOrText.length; i++) {
+        var cleaned = scanOcrCleanLine(linesOrText[i], { mergeParagraphs: mergeParagraphs });
+        if (cleaned) {
+          lines.push(cleaned);
+        } else if (lines.length > 0 && lines[lines.length - 1] !== '') {
+          lines.push('');
+        }
+      }
+    } else {
+      var rawLines = String(linesOrText || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
+      for (var r = 0; r < rawLines.length; r++) {
+        var rawLine = scanOcrCleanLine({ text: rawLines[r] }, { mergeParagraphs: mergeParagraphs });
+        if (rawLine) {
+          lines.push(rawLine);
+        } else if (lines.length > 0 && lines[lines.length - 1] !== '') {
+          lines.push('');
+        }
+      }
+    }
+
+    var normalized = [];
+    for (var n = 0; n < lines.length; n++) {
+      var item = lines[n];
+      if (item === '' && (normalized.length === 0 || normalized[normalized.length - 1] === '')) continue;
+      normalized.push(item);
+    }
+    while (normalized.length > 0 && normalized[normalized.length - 1] === '') normalized.pop();
+
+    if (!mergeParagraphs) return normalized.join('\n').trim();
+
+    var reflowed = [];
+    for (var p = 0; p < normalized.length; p++) {
+      var cur = normalized[p];
+      if (cur === '') {
+        if (reflowed.length > 0 && reflowed[reflowed.length - 1] !== '') reflowed.push('');
+        continue;
+      }
+      var prev = reflowed[reflowed.length - 1];
+      var isBulletOrNumbered = /^(?:[•\-*+]|\d+[.)]|[A-Za-z][.)])\s+/.test(cur);
+      var isDialogueStart = /^["']/.test(cur);
+      var prevEndsSentence = Boolean(prev) && /[.!?:;"']$/.test(prev);
+      var prevLooksHeading = Boolean(prev) && prev.length <= 42 && !/[,;]$/.test(prev) && /^[A-Z0-9\s:.\-–—&()]+$/.test(prev);
+      var prevOpenQuoteUnclosed = Boolean(prev) && ((prev.match(/"/g) || []).length % 2 === 1);
+      var curStartsLower = SCAN_OCR_UNICODE_LOWER_RE.test(cur);
+
+      var shouldJoin = Boolean(prev) &&
+        prev !== '' &&
+        !isBulletOrNumbered &&
+        !isDialogueStart &&
+        !prevLooksHeading &&
+        !prevEndsSentence &&
+        (curStartsLower || prevOpenQuoteUnclosed || /[,–—]$/.test(prev));
+
+      if (shouldJoin) {
+        reflowed[reflowed.length - 1] = (prev + ' ' + cur).replace(/[ \t]{2,}/g, ' ').trim();
+      } else {
+        reflowed.push(cur);
+      }
+    }
+    return reflowed.join('\n').trim();
+  }
+
+  function scanOcrDetectColumnSplit(gray, width, height) {
+    if (width < 700 || height < 360) return null;
+    var yStart = Math.floor(height * 0.10);
+    var yEnd = Math.floor(height * 0.90);
+    var rowSpan = Math.max(1, yEnd - yStart);
+    var density = new Float32Array(width);
+
+    for (var x = 0; x < width; x++) {
+      var inkRows = 0;
+      for (var y = yStart; y < yEnd; y++) {
+        if (gray[y * width + x] < 200) inkRows += 1;
+      }
+      density[x] = inkRows / rowSpan;
+    }
+
+    var startX = Math.floor(width * 0.30);
+    var endX = Math.floor(width * 0.70);
+
+    var leftSum = 0;
+    var leftCnt = 0;
+    for (var lx = Math.floor(width * 0.06); lx < startX; lx++) {
+      leftSum += density[lx];
+      leftCnt += 1;
+    }
+    var rightSum = 0;
+    var rightCnt = 0;
+    for (var rx = endX; rx < Math.floor(width * 0.94); rx++) {
+      rightSum += density[rx];
+      rightCnt += 1;
+    }
+    if (!leftCnt || !rightCnt) return null;
+    if ((leftSum / leftCnt) < 0.035 || (rightSum / rightCnt) < 0.035) return null;
+
+    // 1. Garis pembatas vertikal tipis yang diapit ruang putih bersih di kedua sisi
+    for (var cx = startX + 12; cx < endX - 12; cx++) {
+      if (density[cx] >= 0.45) {
+        var lineEnd = cx;
+        while (lineEnd + 1 < endX - 10 && density[lineEnd + 1] >= 0.38) lineEnd++;
+        if ((lineEnd - cx + 1) <= 12) {
+          var leftClean = true;
+          for (var lg = Math.max(startX, cx - 16); lg < cx; lg++) {
+            if (density[lg] > 0.02) { leftClean = false; break; }
+          }
+          var rightClean = true;
+          for (var rg = lineEnd + 1; rg <= Math.min(endX, lineEnd + 16); rg++) {
+            if (density[rg] > 0.02) { rightClean = false; break; }
+          }
+          if (leftClean && rightClean) return Math.round((cx + lineEnd) / 2);
+        }
+        cx = lineEnd;
+      }
+    }
+
+    // 2. Celah putih benar-benar bersih antar 2 kolom (tidak memotong cerita rata tengah / paragraf tunggal)
+    var minRun = Math.max(26, Math.round(width * 0.028));
+    var bestStart = -1;
+    var bestLen = 0;
+    var curStart = -1;
+    for (var gx = startX; gx <= endX; gx++) {
+      if (density[gx] <= 0.012) {
+        if (curStart === -1) curStart = gx;
+        var runLen = gx - curStart + 1;
+        if (runLen > bestLen) { bestLen = runLen; bestStart = curStart; }
+      } else {
+        curStart = -1;
+      }
+    }
+    if (bestLen >= minRun && bestStart !== -1) {
+      var splitX = Math.round(bestStart + bestLen / 2);
+      var crossInkRows = 0;
+      var bandHalf = Math.max(4, Math.min(10, Math.floor(bestLen * 0.25)));
+      for (var ry = yStart; ry < yEnd; ry++) {
+        var rowHit = false;
+        var rOff = ry * width;
+        for (var bx = splitX - bandHalf; bx <= splitX + bandHalf; bx++) {
+          if (gray[rOff + bx] < 195) { rowHit = true; break; }
+        }
+        if (rowHit) crossInkRows += 1;
+      }
+      if ((crossInkRows / rowSpan) <= 0.018) return splitX;
+    }
+
+    return null;
+  }
+
+  function scanOcrBuildCanvas(img, mode, forceInvert) {
+    var srcW = img.naturalWidth || img.width;
+    var srcH = img.naturalHeight || img.height;
+    var longEdge = Math.max(srcW, srcH);
+
+    // Target resolusi ideal agar tinggi huruf nyaman untuk model LSTM (~30-45px x-height)
+    var scale = 1;
+    if (longEdge < 2200) {
+      scale = Math.min(2.6, 2400 / Math.max(1, longEdge));
+    } else if (longEdge > 3200) {
+      scale = 3200 / longEdge;
+    }
+    while ((srcW * scale) * (srcH * scale) > 7500000) scale *= 0.92;
+
+    var w = Math.max(1, Math.round(srcW * scale));
+    var h = Math.max(1, Math.round(srcH * scale));
+
+    var canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    var ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, w, h);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(img, 0, 0, w, h);
+
+    var imageData = ctx.getImageData(0, 0, w, h);
+    var data = imageData.data;
+    var total = w * h;
+    var lum = new Uint8Array(total);
+    var hist = new Int32Array(256);
+
+    for (var i = 0, p = 0; i < data.length; i += 4, p++) {
+      var g = Math.round(0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]);
+      lum[p] = g;
+      hist[g] += 1;
+    }
+
+    var getPercentile = function (frac) {
+      var target = total * frac;
+      var acc = 0;
+      for (var k = 0; k < 256; k++) {
+        acc += hist[k];
+        if (acc >= target) return k;
+      }
+      return 255;
+    };
+
+    var p10 = getPercentile(0.10);
+    var p50 = getPercentile(0.50);
+    var p85 = getPercentile(0.85);
+    var p90 = getPercentile(0.90);
+    var isDarkMode = (p50 < 95 && p90 < 185) || (p50 < 85 && p85 < 160);
+    var shouldInvert = (typeof forceInvert === 'boolean') ? forceInvert : isDarkMode;
+
+    if (shouldInvert) {
+      hist.fill(0);
+      for (var inv = 0; inv < total; inv++) {
+        lum[inv] = 255 - lum[inv];
+        hist[lum[inv]] += 1;
+      }
+    }
+
+    var pLow = getPercentile(0.004);
+    var pHigh = getPercentile(0.992);
+    var span = Math.max(24, pHigh - pLow);
+
+    // Deteksi pencahayaan/bayangan tidak merata (mis. foto kertas miring atau gradasi latar) lewat grid 4x4
+    var tileBgs = [];
+    for (var ty = 0; ty < 4; ty++) {
+      var ty0 = Math.floor((ty * h) / 4);
+      var ty1 = Math.floor(((ty + 1) * h) / 4);
+      for (var tx = 0; tx < 4; tx++) {
+        var tx0 = Math.floor((tx * w) / 4);
+        var tx1 = Math.floor(((tx + 1) * w) / 4);
+        var tSamples = [];
+        var stepY = Math.max(1, Math.floor((ty1 - ty0) / 10));
+        var stepX = Math.max(1, Math.floor((tx1 - tx0) / 10));
+        for (var sy = ty0; sy < ty1; sy += stepY) {
+          var sRow = sy * w;
+          for (var sx = tx0; sx < tx1; sx += stepX) {
+            tSamples.push(lum[sRow + sx]);
+          }
+        }
+        if (tSamples.length) {
+          tSamples.sort(function (a, b) { return a - b; });
+          tileBgs.push(tSamples[Math.floor(tSamples.length * 0.85)]);
+        }
+      }
+    }
+    var minTileBg = tileBgs.length ? Math.min.apply(null, tileBgs) : 255;
+    var maxTileBg = tileBgs.length ? Math.max.apply(null, tileBgs) : 255;
+    var hasUnevenLighting = (maxTileBg - minTileBg) >= 28;
+    var isLowContrast = (pHigh - pLow) < 165;
+
+    var grayOut = new Uint8Array(total);
+
+    if (mode === 'adaptive') {
+      // Normalisasi pencahayaan halus berbasis integral image (tanpa hard-clipping yang menghapus titik/koma)
+      var stride = w + 1;
+      var integral = new Float64Array(stride * (h + 1));
+      for (var y = 0; y < h; y++) {
+        var rowSum = 0;
+        var yOff = y * w;
+        var intCur = (y + 1) * stride;
+        var intPrev = y * stride;
+        for (var x = 0; x < w; x++) {
+          rowSum += lum[yOff + x];
+          integral[intCur + x + 1] = integral[intPrev + x + 1] + rowSum;
+        }
+      }
+
+      var radius = Math.max(22, Math.min(64, Math.round(Math.min(w, h) * 0.035)));
+      var normBuf = new Uint8Array(total);
+      var normHist = new Int32Array(256);
+
+      for (var py = 0; py < h; py++) {
+        var y0 = Math.max(0, py - radius);
+        var y1 = Math.min(h - 1, py + radius);
+        var rOff = py * w;
+        for (var px = 0; px < w; px++) {
+          var x0 = Math.max(0, px - radius);
+          var x1 = Math.min(w - 1, px + radius);
+          var area = (x1 - x0 + 1) * (y1 - y0 + 1);
+          var localSum =
+            integral[(y1 + 1) * stride + (x1 + 1)] -
+            integral[y0 * stride + (x1 + 1)] -
+            integral[(y1 + 1) * stride + x0] +
+            integral[y0 * stride + x0];
+          var bg = Math.max(36, localSum / area);
+          var val = lum[rOff + px];
+          var divided = Math.max(0, Math.min(255, Math.round((val / (bg * 1.05)) * 246)));
+          normBuf[rOff + px] = divided;
+          normHist[divided] += 1;
+        }
+      }
+
+      var nAcc = 0;
+      var nLow = 0;
+      var nLowTarget = total * 0.008;
+      for (var nl = 0; nl < 256; nl++) {
+        nAcc += normHist[nl];
+        if (nAcc >= nLowTarget) { nLow = Math.min(130, nl); break; }
+      }
+      var nHigh = 242;
+      var nSpan = Math.max(40, nHigh - nLow);
+
+      for (var ai = 0; ai < total; ai++) {
+        var av = Math.max(0, Math.min(255, Math.round(((normBuf[ai] - nLow) / nSpan) * 255)));
+        grayOut[ai] = av;
+        var adi = ai * 4;
+        data[adi] = av;
+        data[adi + 1] = av;
+        data[adi + 2] = av;
+        data[adi + 3] = 255;
+      }
+    } else {
+      // Mode lembut (default): anti-aliased grayscale agar bentuk huruf & tanda baca tetap utuh untuk LSTM
+      var needsStretch = (pLow > 24 || pHigh < 232 || span < 205);
+      for (var gi = 0; gi < total; gi++) {
+        var gv = needsStretch
+          ? Math.max(0, Math.min(255, Math.round(((lum[gi] - pLow) / span) * 255)))
+          : lum[gi];
+        grayOut[gi] = gv;
+        var gdi = gi * 4;
+        data[gdi] = gv;
+        data[gdi + 1] = gv;
+        data[gdi + 2] = gv;
+        data[gdi + 3] = 255;
+      }
+    }
+
+    ctx.putImageData(imageData, 0, 0);
+    return {
+      canvas: canvas,
+      gray: grayOut,
+      width: w,
+      height: h,
+      isMixedContrast: (p10 < 60 && p90 > 195),
+      hasUnevenLighting: hasUnevenLighting,
+      isLowContrast: isLowContrast,
+      inverted: shouldInvert
+    };
+  }
+
+  function scanOcrCreatePaddedRegion(sourceCanvas, sx, sy, sw, sh, padPx) {
+    var pad = padPx || 36;
+    var out = document.createElement('canvas');
+    out.width = Math.max(1, sw + pad * 2);
+    out.height = Math.max(1, sh + pad * 2);
+    var ctx = out.getContext('2d');
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, out.width, out.height);
+    ctx.drawImage(sourceCanvas, sx, sy, sw, sh, pad, pad, sw, sh);
+    return out;
+  }
+
+  function scanOcrComputeStats(cleanedText, rawData) {
+    var text = String(cleanedText || '').trim();
+    var nonSpace = text.replace(/\s+/g, '');
+    var nonSpaceLen = nonSpace.length;
+    var wordsList = text ? text.split(/\s+/).filter(Boolean) : [];
+    var wordCount = wordsList.length;
+
+    var alnumCount = 0;
+    var garbageCount = 0;
+    for (var i = 0; i < nonSpace.length; i++) {
+      var ch = nonSpace[i];
+      if (SCAN_OCR_UNICODE_ALNUM_RE.test(ch)) alnumCount += 1;
+      else if (/[\uFFFD¦│┃■□▪▫▬~^`]/.test(ch)) garbageCount += 1;
+    }
+
+    var weightedSum = 0;
+    var weightTotal = 0;
+    var rawWords = (rawData && Array.isArray(rawData.words)) ? rawData.words : [];
+    if (!rawWords.length && rawData && Array.isArray(rawData.lines)) {
+      for (var li = 0; li < rawData.lines.length; li++) {
+        var lw = rawData.lines[li] && rawData.lines[li].words;
+        if (Array.isArray(lw)) rawWords = rawWords.concat(lw);
+      }
+    }
+    for (var wi = 0; wi < rawWords.length; wi++) {
+      var rw = rawWords[wi];
+      var rt = String((rw && rw.text) || '').trim();
+      var rc = (rw && typeof rw.confidence === 'number') ? rw.confidence : 0;
+      if (!rt) continue;
+      var wt = Math.max(1, Math.min(12, rt.length));
+      weightedSum += rc * wt;
+      weightTotal += wt;
+    }
+
+    var rawConf = (rawData && typeof rawData.confidence === 'number') ? rawData.confidence : 0;
+    var avgConf = weightTotal > 0 ? (weightedSum / weightTotal) : rawConf;
+    var garbageRatio = nonSpaceLen > 0 ? (garbageCount / nonSpaceLen) : 1;
+    var coverageFactor = Math.min(1, nonSpaceLen / 18);
+    var score = (avgConf * 0.85) + (coverageFactor * 15) + Math.min(8, Math.log(wordCount + 1) * 2.1) - (garbageRatio * 65);
+    if (nonSpaceLen === 0) score = -100;
+
+    return {
+      score: score,
+      avgConf: avgConf,
+      nonSpaceLen: nonSpaceLen,
+      wordCount: wordCount,
+      alnumCount: alnumCount,
+      garbageRatio: garbageRatio
+    };
+  }
+
+  function scanOcrPickBetter(best, candidate) {
+    if (!best) return candidate;
+    if (!candidate) return best;
+    if (best.stats.nonSpaceLen === 0 && candidate.stats.nonSpaceLen > 0) return candidate;
+    if (candidate.stats.nonSpaceLen === 0 && best.stats.nonSpaceLen > 0) return best;
+    // Jika kandidat baru jauh lebih lengkap dan kepercayaannya hampir sama / lebih tinggi, pilih kandidat baru
+    if (candidate.stats.score > best.stats.score + 0.5) return candidate;
+    return best;
+  }
+
+  async function scanOcrRunPass(worker, pre, layoutMode, psm, mergeParagraphs) {
+    if (typeof worker.setParameters === 'function') {
+      await worker.setParameters({
+        tessedit_pageseg_mode: String(psm),
+        preserve_interword_spaces: '1',
+        user_defined_dpi: '300'
+      });
+    }
+
+    var regions = [];
+    var splitX = (layoutMode === 'auto' && psm === '3')
+      ? scanOcrDetectColumnSplit(pre.gray, pre.width, pre.height)
+      : null;
+
+    if (splitX !== null && splitX > 90 && splitX < pre.width - 90) {
+      var cutGap = 6;
+      regions.push(scanOcrCreatePaddedRegion(pre.canvas, 0, 0, Math.max(1, splitX - cutGap), pre.height, 36));
+      regions.push(scanOcrCreatePaddedRegion(pre.canvas, splitX + cutGap, 0, Math.max(1, pre.width - (splitX + cutGap)), pre.height, 36));
+    } else {
+      regions.push(scanOcrCreatePaddedRegion(pre.canvas, 0, 0, pre.width, pre.height, 36));
+    }
+
+    var sectionTexts = [];
+    var combinedData = { confidence: 0, words: [], lines: [] };
+    var confSum = 0;
+
+    for (var r = 0; r < regions.length; r++) {
+      var ret = await worker.recognize(regions[r]);
+      var data = (ret && ret.data) || {};
+      confSum += (typeof data.confidence === 'number') ? data.confidence : 0;
+      if (Array.isArray(data.words)) combinedData.words = combinedData.words.concat(data.words);
+      if (Array.isArray(data.lines)) combinedData.lines = combinedData.lines.concat(data.lines);
+
+      var linesData = (Array.isArray(data.lines) && data.lines.length)
+        ? data.lines
+        : (data.text || '');
+      var cleanedSection = scanOcrCleanText(linesData, { mergeParagraphs: mergeParagraphs });
+      if (cleanedSection) sectionTexts.push(cleanedSection);
+
+      regions[r].width = 0;
+      regions[r].height = 0;
+    }
+
+    combinedData.confidence = regions.length > 0 ? (confSum / regions.length) : 0;
+    var finalText = sectionTexts.join('\n\n').trim();
+    return {
+      text: finalText,
+      columns: regions.length,
+      psm: psm,
+      stats: scanOcrComputeStats(finalText, combinedData)
+    };
+  }
+
   async function scanImageToText(file, lang, options) {
-    var Tesseract = window.Tesseract;
+    var engine = await loadTesseractV5();
+    var Tesseract = engine.lib;
     if (!Tesseract) throw new Error('Library Tesseract belum dimuat.');
 
     var opts = options || {};
     var layoutMode = opts.layoutMode || 'auto';
     var mergeParagraphs = opts.mergeParagraphs !== false;
+    var onProgress = typeof opts.onProgress === 'function' ? opts.onProgress : function () {};
+    var safeLang = lang || 'ind+eng';
 
+    onProgress(0.05, 'Menyiapkan gambar...');
     var dataUrl = await readFileAsDataUrl(file);
     var img = await loadImageFromUrl(dataUrl);
-    var pre = preprocessCanvasForOcr(img);
 
-    var regions = [];
-    var splitX = layoutMode === 'auto' ? detectVerticalColumnSplit(pre.gray, pre.width, pre.height) : null;
-    if (splitX !== null && splitX > 80 && splitX < pre.width - 80) {
-      var cutGap = 6;
-      regions.push(createPaddedCanvasRegion(pre.canvas, 0, 0, Math.max(1, splitX - cutGap), pre.height, 28));
-      regions.push(createPaddedCanvasRegion(pre.canvas, splitX + cutGap, 0, Math.max(1, pre.width - (splitX + cutGap)), pre.height, 28));
-    } else {
-      regions.push(createPaddedCanvasRegion(pre.canvas, 0, 0, pre.width, pre.height, 28));
-    }
+    var gentlePre = scanOcrBuildCanvas(img, 'gentle');
+    var adaptivePre = null;
+    var invertedPre = null;
 
-    var worker = await Tesseract.createWorker();
+    var primaryPsm = (layoutMode === 'dense') ? '6' : (layoutMode === 'single' ? '4' : '3');
+    var altPsm = (primaryPsm === '6') ? '3' : '6';
+
+    var worker = null;
+    var lastProgressMsg = '';
     try {
-      await worker.loadLanguage(lang || 'ind+eng');
-      await worker.initialize(lang || 'ind+eng');
-      if (typeof worker.setParameters === 'function') {
-        await worker.setParameters({
-          tessedit_pageseg_mode: layoutMode === 'dense' ? '6' : '3',
-          preserve_interword_spaces: '1',
-          user_defined_dpi: '300'
+      var logger = function (m) {
+        if (!m || !m.status) return;
+        var p = typeof m.progress === 'number' ? m.progress : 0;
+        if (m.status === 'loading language traineddata' && lastProgressMsg !== 'lang') {
+          onProgress(0.18, 'Mengunduh data bahasa presisi tinggi...');
+          if (p > 0.9) lastProgressMsg = 'lang';
+        } else if (m.status === 'recognizing text') {
+          onProgress(0.32 + p * 0.45, 'Membaca teks gambar...');
+        }
+      };
+
+      if (engine.isLegacyV4) {
+        worker = await Tesseract.createWorker({ logger: logger });
+        await worker.loadLanguage(safeLang);
+        await worker.initialize(safeLang);
+      } else {
+        worker = await Tesseract.createWorker(safeLang, 1, {
+          workerPath: 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/worker.min.js',
+          corePath: 'https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.1',
+          logger: logger,
+          errorHandler: function () {}
         });
       }
 
-      var sectionTexts = [];
-      for (var r = 0; r < regions.length; r++) {
-        var ret = await worker.recognize(regions[r]);
-        var linesData = (ret && ret.data && Array.isArray(ret.data.lines) && ret.data.lines.length)
-          ? ret.data.lines
-          : ((ret && ret.data && ret.data.text) || '');
-        var cleanedSection = cleanOcrTextFromLinesOrString(linesData, { mergeParagraphs: mergeParagraphs });
-        if (cleanedSection) sectionTexts.push(cleanedSection);
-        regions[r].width = 0;
-        regions[r].height = 0;
+      // Pass 1: Grayscale lembut anti-aliased (terbaik untuk screenshot, PDF hasil render, dan foto tajam)
+      var best = await scanOcrRunPass(worker, gentlePre, layoutMode, primaryPsm, mergeParagraphs);
+
+      // Pass 2A: Jika kepercayaan kurang optimal atau hasil terlalu sedikit, uji mode segmentasi alternatif
+      if (best.stats.avgConf < 86 || best.stats.nonSpaceLen < 12 || best.stats.garbageRatio > 0.08) {
+        onProgress(0.78, 'Menguji pembacaan ulang untuk presisi lebih tinggi...');
+        var passAltPsm = await scanOcrRunPass(worker, gentlePre, layoutMode, altPsm, mergeParagraphs);
+        best = scanOcrPickBetter(best, passAltPsm);
       }
 
-      pre.canvas.width = 0;
-      pre.canvas.height = 0;
+      // Pass 2B: Jika masih kurang yakin ATAU terdeteksi bayangan/gradasi/kontras rendah, gunakan normalisasi latar adaptif
+      if (best.stats.avgConf < 84 || best.stats.nonSpaceLen < 12 || best.stats.garbageRatio > 0.10 || gentlePre.hasUnevenLighting || gentlePre.isLowContrast) {
+        onProgress(0.86, 'Membersihkan bayangan & memindai ulang...');
+        adaptivePre = scanOcrBuildCanvas(img, 'adaptive', gentlePre.inverted);
+        var passAdaptive = await scanOcrRunPass(worker, adaptivePre, layoutMode, best.psm || primaryPsm, mergeParagraphs);
+        best = scanOcrPickBetter(best, passAdaptive);
+      }
 
-      var finalText = sectionTexts.join('\n\n').trim();
+      // Pass 2C: Screenshot kontras campuran (kartu putih di latar gelap atau sebaliknya) yang gagal di Pass 1 & 2
+      if ((best.stats.avgConf < 76 || best.stats.nonSpaceLen < 8) && gentlePre.isMixedContrast) {
+        onProgress(0.92, 'Menyesuaikan kontras teks & memindai ulang...');
+        invertedPre = scanOcrBuildCanvas(img, 'gentle', !gentlePre.inverted);
+        var passInverted = await scanOcrRunPass(worker, invertedPre, layoutMode, '6', mergeParagraphs);
+        best = scanOcrPickBetter(best, passInverted);
+      }
+
+      var finalText = String((best && best.text) || '').trim();
+      var confLabel = best && best.stats && best.stats.nonSpaceLen > 0
+        ? (' · Akurasi estimasi ' + Math.round(Math.max(0, Math.min(99, best.stats.avgConf))) + '%')
+        : '';
       var textBlob = new Blob([finalText], { type: 'text/plain;charset=utf-8' });
       var dotIdx = file.name.lastIndexOf('.');
       var baseName = (dotIdx > 0 ? file.name.substring(0, dotIdx) : file.name) || 'scan';
 
+      onProgress(1, 'Selesai memindai teks');
       return {
         blob: textBlob,
         textContent: finalText,
         editRevision: 0,
         filename: baseName + '_scanned.txt',
         sourceName: file.name,
-        note: regions.length > 1
-          ? 'Teks 2 kolom dipindai & dirapikan (bisa langsung diedit)'
-          : 'Teks dipindai & dirapikan secara lokal (bisa langsung diedit)'
+        note: (best && best.columns > 1
+          ? 'Teks 2 kolom dipindai'
+          : 'Teks dipindai lokal (Tesseract 5 LSTM)') + confLabel + ' (bisa langsung diedit)'
       };
     } catch (err) {
-      throw new Error('Gagal memindai teks dari gambar: ' + err.message);
+      throw new Error('Gagal memindai teks dari gambar: ' + ((err && err.message) ? err.message : String(err)));
     } finally {
-      try { await worker.terminate(); } catch (e) {}
+      gentlePre.canvas.width = 0; gentlePre.canvas.height = 0;
+      if (adaptivePre) { adaptivePre.canvas.width = 0; adaptivePre.canvas.height = 0; }
+      if (invertedPre) { invertedPre.canvas.width = 0; invertedPre.canvas.height = 0; }
+      if (worker) {
+        try { await worker.terminate(); } catch (e) {}
+      }
     }
   }
 
@@ -11812,6 +12483,7 @@
       rbgEd.compImageData = compCtx.createImageData(w, h);
       rbgEdUpdateCompRegion(0, 0, w - 1, h - 1);
 
+      // Default brush size proportional to photo dimension
       rbgEd.brushSize = Math.round(mathMod.clamp(Math.min(w, h) * 0.045, 16, 84));
       rbgEdSyncControls();
       rbgEdFitView();
